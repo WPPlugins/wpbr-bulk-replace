@@ -1,0 +1,145 @@
+<?php
+/**
+ * The admin stylesheet (Direction B), loaded on this plugin's own screens only.
+ *
+ * One file, scoped to `.wpbr-admin` (every screen's wrapper carries that class), so it cannot reach WordPress's admin or any other
+ * plugin. Pro's Network Admin screens load the same file; see `wpbr_admin_style_url()`.
+ */
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+/** The stylesheet's URL, for anything (Pro's network screens) that wants the same look. */
+function wpbr_admin_style_url() {
+    return WPBR_PLUGIN_URL . 'assets/wpbr-admin.css';
+}
+
+/** The logo mark, as an image URL, for the page header. */
+function wpbr_admin_mark_url() {
+    return WPBR_PLUGIN_URL . 'assets/wpbr-logo-mark.svg';
+}
+
+/**
+ * Whether the request is one of this plugin's screens.
+ *
+ * By the `page` query argument rather than the hook suffix, so the hidden Batch Detail page (registered under no menu) and the
+ * network screens are covered by one rule.
+ *
+ * @return bool
+ */
+function wpbr_is_admin_screen() {
+    // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Reads which screen this is; changes nothing.
+    $page = isset($_GET['page']) ? sanitize_key(wp_unslash($_GET['page'])) : '';
+    return $page !== '' && strpos($page, 'wpbr-') === 0;
+}
+
+/**
+ * The page header: logo mark, eyebrow, the page's own h1, and optional meta chips.
+ *
+ * Returns HTML, every part escaped here. `<hr class="wp-header-end">` follows it so WordPress puts admin notices after the whole
+ * header instead of inside it (it moves notices to just after the first heading unless it finds that marker).
+ *
+ * @param string   $title   The h1 text (already translated).
+ * @param string   $eyebrow Text after "WP Bulk Replace", e.g. "Batch 11". Empty for none.
+ * @param string[] $chips   Meta chips, each already-escaped HTML (the batch page passes labelled values with <code>).
+ * @param string   $action  An already-escaped link to show at the header's right (the page's main action), or ''.
+ * @return string
+ */
+function wpbr_admin_header($title, $eyebrow = '', array $chips = array(), $action = '') {
+    $eyebrow_text = __('WPBR Bulk Replace', 'wpbr-bulk-replace') . ($eyebrow !== '' ? ' · ' . $eyebrow : '');
+    $html  = '<header class="wpbr-header">';
+    $html .= '<img class="wpbr-mark" src="' . esc_url(wpbr_admin_mark_url()) . '" alt="" width="30" height="27">';
+    $html .= '<p class="wpbr-eyebrow">' . esc_html($eyebrow_text) . '</p>';
+    $html .= '<h1>' . esc_html($title) . '</h1>';
+    if ($action !== '') {
+        $html .= '<div class="wpbr-header-action">' . $action . '</div>';
+    }
+    if ($chips) {
+        $html .= '<p class="wpbr-meta">';
+        foreach ($chips as $chip) {
+            $html .= '<span class="wpbr-chip">' . $chip . '</span>';
+        }
+        $html .= '</p>';
+    }
+    $html .= '</header><hr class="wp-header-end">';
+    return $html;
+}
+
+/** What the header may contain: exactly the tags wpbr_admin_header() writes. */
+function wpbr_admin_header_allowed_html() {
+    return array(
+        'header' => array('class' => true),
+        'img'    => array('class' => true, 'src' => true, 'alt' => true, 'width' => true, 'height' => true),
+        'p'      => array('class' => true),
+        'h1'     => array(),
+        'span'   => array('class' => true),
+        'code'   => array(),
+        'hr'     => array('class' => true),
+        'div'    => array('class' => true),
+        'a'      => array('class' => true, 'href' => true),
+    );
+}
+
+/** Print the header, passed through wp_kses() with the allowed list above. */
+function wpbr_admin_header_print($title, $eyebrow = '', array $chips = array(), $action = '') {
+    echo wp_kses(wpbr_admin_header($title, $eyebrow, $chips, $action), wpbr_admin_header_allowed_html());
+}
+
+/**
+ * The glyph for each kind of status. A status always has a glyph AND a word, so colour is never the only signal.
+ *
+ * @return array<string,string>
+ */
+function wpbr_status_glyphs() {
+    return array(
+        'ok'          => "\u{2713}",
+        'warn'        => '!',
+        'error'       => "\u{2715}",
+        'processing'  => "\u{27F3}",
+        'paused'      => "\u{2016}",
+        'idle'        => "\u{25CB}",
+        'off'         => "\u{2013}",
+        'unavailable' => "\u{2205}",
+        'conflict'    => "\u{21C4}",
+        'info'        => 'i',
+    );
+}
+
+/**
+ * A status badge: a solid glyph block and the status word on a tint.
+ *
+ * Shared by every screen that shows a state (the Activity Log result, the licence state, a network job's status), so they read as
+ * one thing. The glyph is decoration (`aria-hidden`); the label is what a screen reader hears.
+ *
+ * @param string $kind  One of the keys of wpbr_status_glyphs(). Unknown kinds fall back to 'idle'.
+ * @param string $label The visible, translated status word.
+ * @return string HTML, escaped here.
+ */
+function wpbr_status_badge($kind, $label) {
+    $glyphs = wpbr_status_glyphs();
+    $kind   = isset($glyphs[$kind]) ? $kind : 'idle';
+    return '<span class="wpbr-badge wpbr-badge--' . esc_attr($kind) . '"><span class="wpbr-badge-glyph" aria-hidden="true">'
+        . esc_html($glyphs[$kind]) . '</span><span class="wpbr-badge-label">' . esc_html($label) . '</span></span>';
+}
+
+/** What a status badge may contain, for wp_kses(). */
+function wpbr_status_badge_allowed_html() {
+    return array('span' => array('class' => true, 'aria-hidden' => true));
+}
+
+/** Print a status badge. */
+function wpbr_status_badge_print($kind, $label) {
+    echo wp_kses(wpbr_status_badge($kind, $label), wpbr_status_badge_allowed_html());
+}
+
+function wpbr_admin_enqueue_style() {
+    if (!wpbr_is_admin_screen()) {
+        return;
+    }
+    wp_enqueue_style('wpbr-admin', wpbr_admin_style_url(), array(), WPBR_VERSION);
+}
+
+if (function_exists('add_action')) {
+    add_action('admin_enqueue_scripts', 'wpbr_admin_enqueue_style');
+}

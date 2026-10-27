@@ -1,0 +1,843 @@
+/*
+ * WP Bulk Replace admin: Direction B.
+ *
+ * SCOPED TO `.wpbr-admin`, NEVER `:root`, so nothing here can touch WordPress's own admin or another plugin. Everything is a
+ * restyle of hooks the screens already have (WordPress classes, the plugin's own classes, ids and data attributes), which are
+ * unchanged. No new fonts, no framework, no script. Design source: docs/design/admin-refresh-and-multisite.
+ */
+.wpbr-admin {
+	--wpbr-electric: #006df5;
+	--wpbr-blue-700: #0057c7;
+	--wpbr-blue-800: #00459e;
+	--wpbr-ink: #122746;
+	--wpbr-mist: #eaf4ff;
+	--wpbr-mist-50: #f7fbff;
+	--wpbr-border: #cfe0f5;
+	--wpbr-row: #e3edf9;
+	--wpbr-accent: #6d7cff;
+	--wpbr-text: #1d2a3d;
+	--wpbr-muted: #45566c;
+	--wpbr-field: #9fb3cc;
+	--wpbr-ok-bg: #e6f4ea;
+	--wpbr-ok-fg: #0a5c28;
+	--wpbr-ok-bd: #9ed2ae;
+	--wpbr-ok: #0a6b2e;
+	--wpbr-warn-bg: #fff4db;
+	--wpbr-warn-fg: #7a4b00;
+	--wpbr-warn-bd: #e6c77a;
+	--wpbr-warn: #9a6200;
+	--wpbr-err-bg: #fdecea;
+	--wpbr-err-fg: #9b1c14;
+	--wpbr-err-bd: #eab0ab;
+	--wpbr-err: #b3261e;
+	--wpbr-info-bg: #eaf4ff;
+	--wpbr-info-fg: #00459e;
+	--wpbr-info-bd: #9fcdfc;
+	--wpbr-info: #0057c7;
+	--wpbr-off-bg: #eef1f5;
+	--wpbr-off-fg: #3c4a5e;
+	--wpbr-off-bd: #c6cfdb;
+	--wpbr-off: #45566c;
+	--wpbr-r-sm: 4px;
+	--wpbr-r-md: 6px;
+	--wpbr-r-lg: 8px;
+	--wpbr-r-pill: 999px;
+	--wpbr-shadow-press: 0 1px 0 var(--wpbr-blue-800);
+	--wpbr-gradient-bar: linear-gradient(90deg, var(--wpbr-electric), var(--wpbr-accent));
+	color: var(--wpbr-text);
+}
+
+/* ---- headings ------------------------------------------------------------------------------------------------------- */
+.wpbr-admin h1 {
+	color: var(--wpbr-ink);
+	font-size: 24px;
+	font-weight: 700;
+	letter-spacing: -0.02em;
+	line-height: 1.2;
+}
+.wpbr-admin h2 {
+	color: var(--wpbr-ink);
+	font-size: 17px;
+	font-weight: 700;
+}
+.wpbr-admin a {
+	color: var(--wpbr-blue-700);
+}
+.wpbr-admin a:hover {
+	color: var(--wpbr-blue-800);
+}
+.wpbr-admin code {
+	background: var(--wpbr-mist);
+	color: var(--wpbr-blue-800);
+	border-radius: var(--wpbr-r-sm);
+	padding: 1px 6px;
+}
+
+/* ---- text colours already written inline by the screens, raised to 4.5:1 --------------------------------------------------------
+ * The screens print a few greys and a green straight into style attributes (#787c82, #8c8f94, #008a20). Those fail WCAG AA on
+ * the tinted backgrounds, so the same three values are mapped here, by attribute, to the design's text-safe tokens. Removing this
+ * block returns the old colours; no markup changed.
+ */
+.wpbr-admin [style*="#787c82"],
+.wpbr-admin [style*="#8c8f94"] {
+	color: var(--wpbr-muted) !important;
+}
+.wpbr-admin [style*="#008a20"],
+.wpbr-admin [style*="#00a32a"][style*="color:#00a32a"] {
+	color: var(--wpbr-ok-fg) !important;
+}
+
+/* ---- focus: one visible ring, never clipped ---------------------------------------------------------------------------- */
+.wpbr-admin a:focus-visible,
+.wpbr-admin button:focus-visible,
+.wpbr-admin input:focus-visible,
+.wpbr-admin select:focus-visible,
+.wpbr-admin textarea:focus-visible,
+.wpbr-admin summary:focus-visible,
+.wpbr-admin [tabindex]:focus-visible {
+	outline: 2px solid var(--wpbr-electric);
+	outline-offset: 2px;
+	box-shadow: none;
+}
+
+/* ---- page header (a wrapper around the existing h1 and meta line) ------------------------------------------------------ */
+.wpbr-admin .wpbr-header {
+	background: #fff;
+	border: 1px solid var(--wpbr-border);
+	border-top: 3px solid var(--wpbr-electric);
+	border-radius: var(--wpbr-r-md);
+	display: grid;
+	grid-template-columns: auto 1fr;
+	gap: 4px 14px;
+	margin: 14px 0 16px;
+	padding: 14px 20px 14px;
+}
+.wpbr-admin .wpbr-header .wpbr-mark {
+	grid-row: 1 / span 2;
+	height: auto;
+	width: 30px;
+	align-self: center;
+}
+.wpbr-admin .wpbr-eyebrow {
+	color: var(--wpbr-blue-700);
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: 0.05em;
+	margin: 0;
+	text-transform: uppercase;
+}
+.wpbr-admin .wpbr-header h1 {
+	margin: 0;
+	padding: 0;
+}
+.wpbr-admin .wpbr-meta {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	grid-column: 1 / -1;
+	margin: 6px 0 0;
+}
+.wpbr-admin .wpbr-chip {
+	background: var(--wpbr-mist);
+	border-radius: var(--wpbr-r-sm);
+	color: var(--wpbr-blue-800);
+	font-size: 12px;
+	padding: 3px 9px;
+}
+.wpbr-admin .wpbr-chip code {
+	background: none;
+	color: inherit;
+	padding: 0;
+}
+
+/* The page's main action sits at the header's right. */
+.wpbr-admin .wpbr-header .wpbr-header-action {
+	align-self: center;
+	grid-column: 3;
+	grid-row: 1 / span 2;
+}
+.wpbr-admin .wpbr-header:has(.wpbr-header-action) {
+	grid-template-columns: auto 1fr auto;
+}
+
+/* ---- status badge: solid glyph block + word on a tint ------------------------------------------------------------------------------ */
+.wpbr-admin .wpbr-badge {
+	border: 1px solid var(--wpbr-off-bd);
+	border-radius: 6px;
+	display: inline-block;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.4;
+	overflow: hidden;
+	vertical-align: middle;
+	white-space: nowrap;
+}
+.wpbr-admin .wpbr-badge-glyph {
+	background: var(--wpbr-off);
+	color: #fff;
+	display: inline-block;
+	min-width: 20px;
+	padding: 1px 4px;
+	text-align: center;
+	vertical-align: top;
+}
+.wpbr-admin .wpbr-badge-label {
+	background: var(--wpbr-off-bg);
+	color: var(--wpbr-off-fg);
+	display: inline-block;
+	padding: 1px 9px;
+	vertical-align: top;
+}
+.wpbr-admin .wpbr-badge--ok { border-color: var(--wpbr-ok-bd); }
+.wpbr-admin .wpbr-badge--ok .wpbr-badge-glyph { background: var(--wpbr-ok); }
+.wpbr-admin .wpbr-badge--ok .wpbr-badge-label { background: var(--wpbr-ok-bg); color: var(--wpbr-ok-fg); }
+.wpbr-admin .wpbr-badge--warn,
+.wpbr-admin .wpbr-badge--conflict { border-color: var(--wpbr-warn-bd); }
+.wpbr-admin .wpbr-badge--warn .wpbr-badge-glyph,
+.wpbr-admin .wpbr-badge--conflict .wpbr-badge-glyph { background: var(--wpbr-warn); }
+.wpbr-admin .wpbr-badge--warn .wpbr-badge-label,
+.wpbr-admin .wpbr-badge--conflict .wpbr-badge-label { background: var(--wpbr-warn-bg); color: var(--wpbr-warn-fg); }
+.wpbr-admin .wpbr-badge--error { border-color: var(--wpbr-err-bd); }
+.wpbr-admin .wpbr-badge--error .wpbr-badge-glyph { background: var(--wpbr-err); }
+.wpbr-admin .wpbr-badge--error .wpbr-badge-label { background: var(--wpbr-err-bg); color: var(--wpbr-err-fg); }
+.wpbr-admin .wpbr-badge--processing,
+.wpbr-admin .wpbr-badge--info { border-color: var(--wpbr-info-bd); }
+.wpbr-admin .wpbr-badge--processing .wpbr-badge-glyph,
+.wpbr-admin .wpbr-badge--info .wpbr-badge-glyph { background: var(--wpbr-info); }
+.wpbr-admin .wpbr-badge--processing .wpbr-badge-label,
+.wpbr-admin .wpbr-badge--info .wpbr-badge-label { background: var(--wpbr-info-bg); color: var(--wpbr-info-fg); }
+
+/* A status badge in the meta line needs no chip behind it. */
+.wpbr-admin .wpbr-chip:has(.wpbr-badge) {
+	background: none;
+	padding: 0;
+}
+
+/* The network job's filters (Needs review | Ready | All): a list of pills, no text separators between items. */
+.wpbr-admin .subsubsub {
+	display: flex;
+	flex-wrap: wrap;
+	float: none;
+	gap: 6px;
+	list-style: none;
+	margin: 0 0 12px;
+	padding: 0;
+}
+.wpbr-admin .subsubsub li {
+	margin: 0;
+	padding: 0;
+}
+.wpbr-admin .subsubsub a {
+	background: #fff;
+	border: 1px solid var(--wpbr-border);
+	border-radius: var(--wpbr-r-pill);
+	display: inline-block;
+	padding: 4px 12px;
+	text-decoration: none;
+}
+.wpbr-admin .subsubsub a.current {
+	background: var(--wpbr-blue-700);
+	border-color: var(--wpbr-blue-800);
+	color: #fff;
+	font-weight: 600;
+}
+
+/* A job-page section: a panel whose heading is the strip. */
+.wpbr-admin section.wpbr-panel {
+	margin-bottom: 16px;
+}
+.wpbr-admin section.wpbr-panel > h2:first-child {
+	background: linear-gradient(180deg, var(--wpbr-mist-50), var(--wpbr-mist));
+	border-bottom: 1px solid var(--wpbr-border);
+	border-radius: var(--wpbr-r-md) var(--wpbr-r-md) 0 0;
+	margin: 0 -20px 16px;
+	padding: 14px 20px;
+}
+.wpbr-admin details > summary {
+	cursor: pointer;
+	font-weight: 600;
+}
+
+/* ---- stepper ---------------------------------------------------------------------------------------------------------------- */
+.wpbr-admin .wpbr-steps {
+	align-items: center;
+	background: #fff;
+	border: 1px solid var(--wpbr-border);
+	border-radius: var(--wpbr-r-md);
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 0;
+	margin: 0 0 16px;
+	padding: 12px 18px;
+}
+.wpbr-admin .wpbr-step,
+.wpbr-admin .wpbr-step:visited {
+	align-items: center;
+	background: none;
+	border: 0;
+	border-radius: var(--wpbr-r-md);
+	color: var(--wpbr-muted);
+	display: inline-flex;
+	font-weight: 600;
+	gap: 8px;
+	padding: 4px 6px;
+	text-decoration: none;
+}
+.wpbr-admin .wpbr-step:hover {
+	background: var(--wpbr-mist);
+	color: var(--wpbr-blue-800);
+}
+.wpbr-admin .wpbr-step-num {
+	align-items: center;
+	background: #fff;
+	border: 2px solid var(--wpbr-field);
+	border-radius: 50%;
+	color: var(--wpbr-muted);
+	display: inline-flex;
+	flex: none;
+	font-size: 12px;
+	height: 24px;
+	justify-content: center;
+	width: 24px;
+}
+.wpbr-admin .wpbr-step-done .wpbr-step-num {
+	background: var(--wpbr-electric);
+	border-color: var(--wpbr-electric);
+	color: #fff;
+}
+.wpbr-admin .wpbr-step-active,
+.wpbr-admin .wpbr-step-active:visited,
+.wpbr-admin .wpbr-step-active:hover,
+.wpbr-admin .wpbr-step-active:focus {
+	background: none;
+	border: 0;
+	color: var(--wpbr-ink);
+	font-weight: 700;
+}
+.wpbr-admin .wpbr-step-active .wpbr-step-num {
+	border-color: var(--wpbr-electric);
+	box-shadow: 0 0 0 3px var(--wpbr-info-bd);
+	color: var(--wpbr-blue-800);
+}
+.wpbr-admin .wpbr-step + .wpbr-step::before {
+	background: var(--wpbr-border);
+	content: "";
+	display: inline-block;
+	height: 2px;
+	margin: 0 6px 0 -2px;
+	width: 28px;
+}
+.wpbr-admin .wpbr-step-badge {
+	background: var(--wpbr-err);
+	border-radius: var(--wpbr-r-pill);
+	color: #fff;
+	font-size: 11px;
+	font-weight: 700;
+	margin-left: 0;
+	padding: 1px 7px;
+}
+
+/* ---- panels ----------------------------------------------------------------------------------------------------------------- */
+.wpbr-admin .wpbr-panel {
+	background: #fff;
+	border: 1px solid var(--wpbr-border);
+	border-radius: var(--wpbr-r-md);
+	padding: 0 20px 20px;
+}
+.wpbr-admin .wpbr-panel > h2:first-child {
+	background: linear-gradient(180deg, var(--wpbr-mist-50), var(--wpbr-mist));
+	border-bottom: 1px solid var(--wpbr-border);
+	border-radius: var(--wpbr-r-md) var(--wpbr-r-md) 0 0;
+	margin: 0 -20px 16px;
+	padding: 14px 20px;
+}
+.wpbr-admin .wpbr-nav-buttons {
+	margin-top: 16px;
+}
+
+/* ---- buttons ---------------------------------------------------------------------------------------------------------------- */
+.wpbr-admin .button,
+.wpbr-admin .button-secondary {
+	background: var(--wpbr-mist);
+	border: 1px solid var(--wpbr-info-bd);
+	border-radius: var(--wpbr-r-md);
+	color: var(--wpbr-blue-800);
+	font-weight: 600;
+	min-height: 32px;
+}
+.wpbr-admin .button:hover,
+.wpbr-admin .button-secondary:hover {
+	background: #dcecff;
+	border-color: var(--wpbr-blue-700);
+	color: var(--wpbr-blue-800);
+}
+.wpbr-admin .button-primary,
+.wpbr-admin .button.button-primary {
+	background: var(--wpbr-blue-700);
+	border-color: var(--wpbr-blue-800);
+	box-shadow: var(--wpbr-shadow-press);
+	color: #fff;
+}
+.wpbr-admin .button-primary:hover,
+.wpbr-admin .button.button-primary:hover {
+	background: var(--wpbr-blue-800);
+	border-color: var(--wpbr-blue-800);
+	color: #fff;
+}
+.wpbr-admin .button[disabled],
+.wpbr-admin .button:disabled,
+.wpbr-admin .button.disabled,
+.wpbr-admin .button-primary[disabled] {
+	background: #fff !important;
+	border: 1px dashed var(--wpbr-off-bd) !important;
+	box-shadow: none !important;
+	color: var(--wpbr-off) !important;
+	cursor: not-allowed;
+	opacity: 1;
+}
+.wpbr-admin .button-link-delete,
+.wpbr-admin .button.delete,
+.wpbr-admin .button.wpbr-destructive,
+.wpbr-admin .wpbr-destructive {
+	background: #fff;
+	border-color: var(--wpbr-err-bd);
+	color: var(--wpbr-err);
+}
+
+/* ---- inputs ----------------------------------------------------------------------------------------------------------------- */
+.wpbr-admin input[type="text"],
+.wpbr-admin input[type="search"],
+.wpbr-admin input[type="number"],
+.wpbr-admin input[type="password"],
+.wpbr-admin input[type="url"],
+.wpbr-admin input[type="email"],
+.wpbr-admin select,
+.wpbr-admin textarea {
+	border: 1px solid var(--wpbr-field);
+	border-radius: 5px;
+	color: var(--wpbr-text);
+}
+.wpbr-admin input[type="text"]:focus,
+.wpbr-admin input[type="search"]:focus,
+.wpbr-admin input[type="number"]:focus,
+.wpbr-admin input[type="password"]:focus,
+.wpbr-admin select:focus,
+.wpbr-admin textarea:focus {
+	border-color: var(--wpbr-electric);
+	box-shadow: none;
+	outline: 2px solid var(--wpbr-electric);
+	outline-offset: 2px;
+}
+
+.wpbr-admin input[type="text"],
+.wpbr-admin input[type="search"],
+.wpbr-admin input[type="url"],
+.wpbr-admin input[type="password"],
+.wpbr-admin textarea {
+	max-width: 100% !important; /* WordPress's own phone-width form-table rule sets max-width: none at higher specificity. */
+}
+
+/* ---- tables ----------------------------------------------------------------------------------------------------------------- */
+.wpbr-admin table.widefat,
+.wpbr-admin table.wp-list-table {
+	background: #fff;
+	border: 1px solid var(--wpbr-border);
+	border-radius: var(--wpbr-r-md);
+	border-collapse: separate;
+	border-spacing: 0;
+	box-shadow: none;
+}
+.wpbr-admin table.widefat thead th,
+.wpbr-admin table.widefat thead td,
+.wpbr-admin table.wp-list-table thead th,
+.wpbr-admin table.wp-list-table thead td {
+	background: var(--wpbr-mist);
+	border-bottom: 1px solid var(--wpbr-border);
+	color: var(--wpbr-blue-800);
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: 0.05em;
+	text-transform: uppercase;
+}
+.wpbr-admin table.widefat tbody td,
+.wpbr-admin table.widefat tbody th,
+.wpbr-admin table.wp-list-table tbody td,
+.wpbr-admin table.wp-list-table tbody th {
+	border-bottom: 1px solid var(--wpbr-row);
+	vertical-align: middle;
+}
+.wpbr-admin table.widefat.striped > tbody > :nth-child(odd),
+.wpbr-admin .striped > tbody > :nth-child(odd) {
+	background: var(--wpbr-mist-50);
+}
+.wpbr-admin table.widefat tbody tr:last-child td,
+.wpbr-admin table.widefat tbody tr:last-child th {
+	border-bottom: 0;
+}
+
+/* ---- notices: tinted box, solid glyph circle, never colour alone ------------------------------------------------------------ */
+.wpbr-admin .notice {
+	background: var(--wpbr-info-bg);
+	border: 1px solid var(--wpbr-info-bd);
+	border-left-width: 4px;
+	border-radius: var(--wpbr-r-md);
+	box-shadow: none;
+	color: var(--wpbr-info-fg);
+	padding-left: 44px;
+	position: relative;
+}
+.wpbr-admin .notice::before {
+	align-items: center;
+	background: var(--wpbr-info);
+	border-radius: 50%;
+	color: #fff;
+	content: "i" / "";
+	display: flex;
+	font-size: 12px;
+	font-weight: 700;
+	height: 20px;
+	justify-content: center;
+	left: 14px;
+	position: absolute;
+	top: 12px;
+	width: 20px;
+}
+.wpbr-admin .notice-success {
+	background: var(--wpbr-ok-bg);
+	border-color: var(--wpbr-ok-bd);
+	color: var(--wpbr-ok-fg);
+}
+.wpbr-admin .notice-success::before {
+	background: var(--wpbr-ok);
+	content: "\2713" / "";
+}
+.wpbr-admin .notice-warning {
+	background: var(--wpbr-warn-bg);
+	border-color: var(--wpbr-warn-bd);
+	color: var(--wpbr-warn-fg);
+}
+.wpbr-admin .notice-warning::before {
+	background: var(--wpbr-warn);
+	content: "!" / "";
+}
+.wpbr-admin .notice-error {
+	background: var(--wpbr-err-bg);
+	border-color: var(--wpbr-err-bd);
+	color: var(--wpbr-err-fg);
+}
+.wpbr-admin .notice-error::before {
+	background: var(--wpbr-err);
+	content: "\2715" / "";
+}
+.wpbr-admin .notice a:not(.button) {
+	color: inherit;
+	text-decoration: underline;
+}
+
+/* ---- filter chips and legend ------------------------------------------------------------------------------------------------ */
+.wpbr-admin .wpbr-filter-chip,
+.wpbr-admin .wpbr-legend-chip {
+	background: #fff;
+	border: 1px solid var(--wpbr-border);
+	border-radius: var(--wpbr-r-pill);
+	color: var(--wpbr-ink);
+	min-height: 28px;
+}
+.wpbr-admin .wpbr-filter-chip:hover {
+	background: var(--wpbr-mist);
+}
+.wpbr-admin .wpbr-filter-chip.active,
+.wpbr-admin .wpbr-filter-chip[aria-pressed="true"] {
+	background: var(--wpbr-blue-700);
+	border-color: var(--wpbr-blue-800);
+	color: #fff;
+}
+.wpbr-admin .wpbr-filter-chip:focus-visible {
+	outline: 2px solid var(--wpbr-electric);
+	outline-offset: 2px;
+}
+
+/* ---- action pills ------------------------------------------------------------------------------------------------------------ */
+.wpbr-admin .wpbr-action-pill {
+	border-radius: var(--wpbr-r-pill);
+	font-weight: 600;
+}
+
+/* ---- empty and drop zones ------------------------------------------------------------------------------------------------------ */
+.wpbr-admin #wpbr_dropzone,
+.wpbr-admin #wpbr_import_dropzone {
+	background: var(--wpbr-mist-50) !important;
+	border: 2px dashed var(--wpbr-info-bd) !important;
+	border-radius: var(--wpbr-r-lg) !important;
+	color: var(--wpbr-blue-800);
+}
+
+/* ---- progress ----------------------------------------------------------------------------------------------------------------- */
+.wpbr-admin progress {
+	accent-color: var(--wpbr-electric);
+	border-radius: var(--wpbr-r-pill);
+	height: 12px;
+}
+
+/* ---- sticky review toolbar keeps its own position rules; only colour is restyled ---------------------------------------------------- */
+.wpbr-admin #wpbr_sticky_toolbar {
+	border-bottom-color: var(--wpbr-border);
+}
+
+/* ---- score: the dot plus its visible label; row stripes by match tier ------------------------------------------------------------ */
+.wpbr-admin .wpbr-score-label {
+	color: var(--wpbr-ink);
+	display: inline-block;
+	font-size: 12px;
+	font-weight: 600;
+	margin-left: 6px;
+	vertical-align: middle;
+	white-space: nowrap;
+}
+.wpbr-admin .wpbr-confidence-dot {
+	vertical-align: middle;
+}
+.wpbr-admin #wpbr_active_table tbody tr > td:first-child,
+.wpbr-admin #wpbr_rep_table tbody tr > td:first-child {
+	box-shadow: inset 3px 0 0 transparent;
+}
+.wpbr-admin tr[data-tier="exact"] > td:first-child { box-shadow: inset 3px 0 0 var(--wpbr-electric); }
+.wpbr-admin tr[data-tier="high"] > td:first-child { box-shadow: inset 3px 0 0 var(--wpbr-ok); }
+.wpbr-admin tr[data-tier="medium"] > td:first-child { box-shadow: inset 3px 0 0 var(--wpbr-warn); }
+.wpbr-admin tr[data-tier="low"] > td:first-child { box-shadow: inset 3px 0 0 var(--wpbr-err); }
+.wpbr-admin tr[data-tier="none"] > td:first-child { box-shadow: inset 3px 0 0 var(--wpbr-off); }
+
+/* The "open this page" icon beside a matched post: a 24px target (WCAG 2.2 target size), the icon itself unchanged. */
+.wpbr-admin .wpbr-view-post-icon {
+	align-items: center;
+	display: inline-flex;
+	justify-content: center;
+	min-height: 24px;
+	min-width: 24px;
+}
+
+/* ---- responsive ---------------------------------------------------------------------------------------------------------------- */
+/* At 400% zoom (320 CSS px) the header's action no longer fits beside the title: it drops under it, so the page needs no sideways scroll. */
+@media (max-width: 480px) {
+	.wpbr-admin .wpbr-header:has(.wpbr-header-action) {
+		grid-template-columns: auto 1fr;
+	}
+	.wpbr-admin .wpbr-header .wpbr-header-action {
+		grid-column: 1 / -1;
+		grid-row: auto;
+		justify-self: start;
+	}
+}
+@media (max-width: 782px) {
+	.wpbr-admin .wpbr-header {
+		padding: 12px 14px;
+	}
+	.wpbr-admin .wpbr-steps {
+		gap: 6px 0;
+		padding: 10px 12px;
+	}
+	.wpbr-admin .wpbr-step + .wpbr-step::before {
+		width: 14px;
+	}
+	.wpbr-admin .button,
+	.wpbr-admin .button-secondary,
+	.wpbr-admin .button-primary {
+		min-height: 40px;
+	}
+	.wpbr-admin .wpbr-panel {
+		padding: 0 14px 16px;
+	}
+	.wpbr-admin .wpbr-panel > h2:first-child {
+		margin: 0 -14px 14px;
+		padding: 12px 14px;
+	}
+	.wpbr-admin table.widefat {
+		display: block;
+		max-width: 100%;
+		overflow-x: auto;
+		/* The table is the containing block for the screen-reader text inside its cells, so that text scrolls with the table instead of
+		   sitting where the cell would be and widening the whole page by a few pixels. */
+		position: relative;
+	}
+	/* Settings: a label above its field instead of two columns. */
+	.wpbr-admin .form-table,
+	.wpbr-admin .form-table tbody,
+	.wpbr-admin .form-table tr,
+	.wpbr-admin .form-table th,
+	.wpbr-admin .form-table td {
+		display: block;
+		width: auto;
+	}
+	.wpbr-admin .form-table th {
+		padding-bottom: 0;
+	}
+	/* Toolbars wrap, with the primary action reachable; a fixed row of buttons is what overflowed. */
+	.wpbr-admin #wpbr_sticky_toolbar,
+	.wpbr-admin #wpbr_bulk_actions,
+	.wpbr-admin .wpbr-toolbar,
+	.wpbr-admin .wpbr-toolbar-group {
+		flex-wrap: wrap !important;
+		gap: 8px !important;
+	}
+}
+
+/* ---- motion -------------------------------------------------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+	.wpbr-admin *,
+	.wpbr-admin *::before,
+	.wpbr-admin *::after {
+		animation: none !important;
+		transition: none !important;
+	}
+}
+@media (forced-colors: active) {
+	.wpbr-admin .wpbr-step-num,
+	.wpbr-admin .notice::before {
+		border: 1px solid CanvasText;
+		forced-color-adjust: none;
+	}
+}
+
+/* ---- Pro add-on sub-sections inside the Settings "Add-ons" panel ------------------------------------------------------------ */
+.wpbr-admin .wpbr-panel h3 {
+	border-top: 1px solid var(--wpbr-border);
+	font-size: 14px;
+	margin: 24px 0 8px;
+	padding-top: 16px;
+}
+.wpbr-admin .wpbr-panel > h2:first-child + h3,
+.wpbr-admin .wpbr-panel > h2:first-child + .wpbr-pro-licence > h3 {
+	border-top: 0;
+	margin-top: 0;
+	padding-top: 0;
+}
+.wpbr-admin .wpbr-pro-licence > h3 {
+	border-top: 0;
+	display: inline-block;
+	margin: 0 10px 8px 0;
+	padding-top: 0;
+}
+.wpbr-admin .wpbr-pro-licence > h3 + .wpbr-badge {
+	vertical-align: middle;
+}
+.wpbr-admin .wpbr-pro-licence-reminder {
+	border-radius: var(--wpbr-r-md);
+}
+
+/* ---- the in-page confirm dialog (replaces native confirm()) ----------------------------------------------------------------- */
+.wpbr-admin .wpbr-dialog-overlay {
+	background: rgba(0, 0, 0, .5);
+	height: 100%;
+	left: 0;
+	position: fixed;
+	top: 0;
+	width: 100%;
+	z-index: 100000;
+}
+.wpbr-admin .wpbr-dialog {
+	background: #fff;
+	border-radius: var(--wpbr-r-md);
+	margin: 15vh auto 0;
+	max-width: 460px;
+	padding: 24px;
+}
+.wpbr-admin .wpbr-dialog:focus {
+	outline: none;
+}
+.wpbr-admin .wpbr-dialog h2 {
+	font-size: 16px;
+	margin: 0 0 8px;
+	padding: 0;
+}
+.wpbr-admin .wpbr-dialog-actions {
+	display: flex;
+	gap: 8px;
+	justify-content: flex-end;
+	margin-top: 20px;
+}
+@media (max-width: 600px) {
+	.wpbr-admin .wpbr-dialog {
+		margin: 0;
+		max-width: none;
+		position: absolute;
+		bottom: 0;
+		left: 0;
+		right: 0;
+		border-radius: var(--wpbr-r-md) var(--wpbr-r-md) 0 0;
+	}
+	.wpbr-admin .wpbr-dialog-actions .button {
+		min-height: 44px;
+	}
+}
+
+/* ---- visible reasons for disabled toolbar buttons --------------------------------------------------------------------------- */
+.wpbr-admin .wpbr-disabled-reason {
+	color: #50575e;
+	font-size: 13px;
+}
+.wpbr-admin .wpbr-disabled-reason:empty {
+	display: none;
+}
+.wpbr-admin #wpbr_toolbar_reason {
+	margin: 2px 0 0;
+}
+
+/* ---- one-line text with a disclosure (see includes/admin-truncate.php) ------------------------------------------------------- */
+.wpbr-admin .wpbr-trunc-row {
+	align-items: flex-start;
+	display: flex;
+	gap: 6px;
+	margin-top: 5px;
+}
+.wpbr-admin .wpbr-trunc {
+	color: #50575e;
+	flex: 1;
+	font-size: 12px;
+	min-height: 15px;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.wpbr-admin .wpbr-trunc.wpbr-trunc-open {
+	overflow: visible;
+	overflow-wrap: anywhere;
+	text-overflow: clip;
+	white-space: normal;
+}
+.wpbr-admin .wpbr-trunc-toggle {
+	background: transparent;
+	border: 1px solid var(--wpbr-border);
+	border-radius: 4px;
+	color: var(--wpbr-link, #0057c2);
+	cursor: pointer;
+	font-size: 14px;
+	line-height: 1;
+	min-height: 24px;
+	min-width: 24px;
+	padding: 0 6px;
+}
+.wpbr-admin .wpbr-trunc-toggle[hidden] {
+	display: none;
+}
+@media (max-width: 782px) {
+	/* Narrow screens wrap the text, so nothing is cut and there is nothing to disclose. */
+	.wpbr-admin .wpbr-trunc {
+		overflow: visible;
+		overflow-wrap: anywhere;
+		text-overflow: clip;
+		white-space: normal;
+	}
+	.wpbr-admin .wpbr-trunc-toggle {
+		display: none !important;
+	}
+}
+
+/* A file waiting for attention is resolved from the panel above the table. Its row controls are disabled, and
+   have to LOOK disabled: WordPress's own disabled style is too faint on a white field to tell from an editable one. */
+.wpbr-admin tr[data-status="needs_attention"] input:disabled {
+    background: #f0f0f1;
+    border-color: #dcdcde;
+    color: #646970;
+    cursor: not-allowed;
+}
