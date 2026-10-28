@@ -41,6 +41,9 @@ function wpbr_render_privacy_notices() {
         echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($text) . '</p></div>';
     }
 
+    // Where backups are kept: the result of a change, a private location that needs attention, earlier backups that can be read from the web.
+    wpbr_render_storage_notices();
+
     foreach (wpbr_exposure_purposes() as $which) {
         $verdict = wpbr_check_dir_exposure($which);
         $status  = isset($verdict['status']) ? $verdict['status'] : 'unknown';
@@ -76,16 +79,7 @@ function wpbr_render_privacy_notices() {
  * @return string[] Absolute paths.
  */
 function wpbr_backups_on_disk() {
-    $dir = wpbr_backups_dir();
-    $out = array();
-    foreach ((array) glob(rtrim($dir, '/') . '/*') as $path) {
-        $name = basename($path);
-        if (!is_file($path) || is_link($path)) continue;
-        if (in_array($name, array('index.php', '.htaccess', 'web.config', WPBR_PROTECTED_MANIFEST), true)) continue;
-        if (substr($name, -strlen(WPBR_PROTECTED_SUFFIX)) === WPBR_PROTECTED_SUFFIX || false !== strpos($name, '.wpbr-tmp-')) continue;
-        $out[] = $path;
-    }
-    return $out;
+    return wpbr_backups_in_dir(wpbr_backups_dir());
 }
 
 function wpbr_render_delete_exposed_backups_form() {

@@ -135,7 +135,7 @@ function wpbr_log($batch_id, $item_id, $filename, $action, $result, $message) {
         'message' => $message,
         'created_at' => current_time('mysql'),
         'created_by' => get_current_user_id(),
-    ));
+    ) + (wpbr_actor_available() && wpbr_acting_as() !== '' ? array('actor' => wpbr_acting_as()) : array()));
 }
 
 /** Work out success/skipped/failed from one of our result strings. */
@@ -162,7 +162,7 @@ function wpbr_render_preview_page() {
             wp_die(esc_html__('No backup on record for this item, or it has already been deleted.', 'wpbr-bulk-replace'));
         }
         // never serve anything outside the backups folder
-        if (!wpbr_path_is_within(wpbr_backups_dir(), $path)) {
+        if (!wpbr_path_in_storage_roots($path)) {
             wp_die(esc_html__('Refused: that path is outside the backups folder.', 'wpbr-bulk-replace'));
         }
         $path = realpath($path);
@@ -309,14 +309,10 @@ function wpbr_ajax_confirm_new_attach() {
         wp_send_json_error(__('Missing item ID', 'wpbr-bulk-replace'));
     }
 
-    global $wpdb;
-    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; this read decides whether the write is allowed, so it is never cached.
-    $current = $wpdb->get_var($wpdb->prepare("SELECT status FROM {$wpdb->prefix}wpbr_batch_items WHERE id = %d", $item_id));
-    if ($current === 'needs_attention') {
-        wp_send_json_error(__('That file needs attention first.', 'wpbr-bulk-replace'));
+    $confirmed = wpbr_confirm_new_attach($item_id);
+    if (is_wp_error($confirmed)) {
+        wp_send_json_error($confirmed->get_error_message());
     }
-    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; a write, and nothing here is cached, so there is nothing to invalidate.
-    $wpdb->update(wpbr_table_items(), array('status' => 'confirmed_new_attach'), array('id' => $item_id));
 
     wp_send_json_success();
 }
@@ -375,10 +371,12 @@ function wpbr_ajax_compute_rename() {
  *
  * @param mixed  $file One entry of $_FILES: name, tmp_name, error, size, each a single value.
  * @param string $dir  Destination folder. Created and protected here.
+ * @param bool   $sideload True for a file that did not arrive over HTTP (a vetted temporary copy): WordPress's sideload handler
+ *                       copies it, where the upload handler would refuse anything PHP did not itself receive.
  * @return array `ok` true with `file` (the stored basename), `original` (the sanitised name
  *               that was sent) and `path`; or `ok` false with an `error` already worded.
  */
-function wpbr_receive_upload($file, $dir) {
+function wpbr_receive_upload($file, $dir, $sideload = false) {
     // One file, whole: all three entries present, as strings (a "file[]" upload
     // would make them arrays), and PHP reporting no error.
     if (!is_array($file) || !isset($file['name'], $file['tmp_name'], $file['error'])
@@ -453,7 +451,9 @@ function wpbr_receive_upload($file, $dir) {
         'size'     => isset($file['size']) ? (int) $file['size'] : 0,
     );
     try {
-        $moved = wp_handle_upload($upload, array('test_form' => false, 'test_type' => false));
+        $moved = $sideload
+            ? wp_handle_sideload($upload, array('test_form' => false, 'test_type' => false))
+            : wp_handle_upload($upload, array('test_form' => false, 'test_type' => false));
     } finally {
         remove_filter('upload_dir', $to_staging, PHP_INT_MAX);
     }
@@ -482,34 +482,15 @@ function wpbr_ajax_upload_file() {
         wp_send_json_error(__('Missing batch ID', 'wpbr-bulk-replace'));
     }
 
-    // Checked here, before anything is written. batch_id is a foreign key read
-    // straight off the request, and a row against a batch that does not exist
-    // is invisible on every screen, since each one starts from a batch - so the
-    // file would sit in staging with nothing pointing at it and no way to reach
-    // it. Every other endpoint that takes a batch_id looks it up; this one
-    // moved the file first and inserted afterwards.
-    global $wpdb;
-    if (!wpbr_get_batch($batch_id)) {
-        wp_send_json_error(__('That batch no longer exists.', 'wpbr-bulk-replace'));
-    }
-
-    $staging_dir = wpbr_staging_dir();
+    // The batch is checked before anything is written (inside wpbr_stage_file): batch_id is a foreign key read straight off the
+    // request, and a row against a batch that does not exist is invisible on every screen.
     // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The whole entry goes to wpbr_receive_upload(), which validates every field it reads and sanitises the name.
-    $received = wpbr_receive_upload(isset($_FILES['file']) ? $_FILES['file'] : null, $staging_dir);
-    if (!$received['ok']) {
-        wp_send_json_error($received['error']);
+    $staged = wpbr_stage_file($batch_id, isset($_FILES['file']) ? $_FILES['file'] : null);
+    if (!$staged['ok']) {
+        wp_send_json_error($staged['error']);
     }
-    $original_name = $received['original'];
-    $unique_name = $received['file'];
-    $target_path = $received['path'];
-
-    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin-owned table with no WordPress API; an insert, so there is no cached read to invalidate.
-    $wpdb->insert(wpbr_table_items(), array(
-        'batch_id' => $batch_id,
-        'staged_filename' => $unique_name,
-        'staged_path' => $target_path,
-        'status' => 'staged',
-    ));
+    $original_name = $staged['original'];
+    $unique_name = $staged['file'];
 
     $response = array('filename' => $unique_name);
     if ($unique_name !== $original_name) {
@@ -651,7 +632,7 @@ function wpbr_rollback_chunk($batch_id, $ids) {
             continue;
         }
 
-        if (!$item->backup_path || !file_exists($item->backup_path)) {
+        if (!$item->backup_path || !wpbr_backup_available($item)) {
             $log[] = wpbr_run_log_line($item->staged_filename, __('cannot be rolled back: backup file is missing', 'wpbr-bulk-replace'));
             $outcomes[] = wpbr_outcome_entry($item, 'unavailable_backup_missing');
             wpbr_record_outcome($item->id, 'unavailable_backup_missing');
@@ -664,7 +645,7 @@ function wpbr_rollback_chunk($batch_id, $ids) {
         // web can reach. Restoring is a copy out of the backups folder into
         // uploads, so a path that is not in the backups folder is not a backup
         // and its contents are not ours to publish.
-        if (!wpbr_path_is_within(wpbr_backups_dir(), $item->backup_path)) {
+        if (!wpbr_path_in_storage_roots($item->backup_path)) {
             $log[] = wpbr_run_log_line($item->staged_filename, __('REFUSED, the recorded backup is outside the backups folder', 'wpbr-bulk-replace'));
             $outcomes[] = wpbr_outcome_entry($item, 'refused_backup_outside_folder');
             wpbr_record_outcome($item->id, 'refused_backup_outside_folder');
@@ -680,6 +661,22 @@ function wpbr_rollback_chunk($batch_id, $ids) {
         }
 
         $live_path = wpbr_url_to_upload_path($file_url);
+        if ($live_path && wpbr_ref_is_stream_uri($live_path)) {
+            // Host-managed storage: the adapter that owns the reference, with the guards the local path does not need.
+            $remote = wpbr_rollback_remote_item($item, $batch, $live_path, $file_url);
+            $log[]      = wpbr_run_log_line($item->staged_filename, $remote['message']);
+            $outcomes[] = wpbr_outcome_entry($item, $remote['outcome']);
+            wpbr_record_outcome($item->id, $remote['outcome']);
+            if ($remote['outcome'] === 'rolled_back') {
+                $results[] = array('id' => (int) $item->id, 'filename' => $item->staged_filename, 'result' => 'success', 'message' => __('rolled back', 'wpbr-bulk-replace'));
+                wpbr_log($batch_id, $item->id, $item->staged_filename, 'rollback', 'success', __('Previous file restored from backup', 'wpbr-bulk-replace'));
+                $done++;
+            } elseif (in_array($remote['outcome'], wpbr_halting_outcomes(), true)) {
+                $halted = $remote['outcome'];
+                break;
+            }
+            continue;
+        }
         if (!$live_path || !wpbr_path_is_in_uploads($live_path)) {
             $log[] = wpbr_run_log_line($item->staged_filename, sprintf(
                 /* translators: %s is a stored file URL. */
@@ -698,7 +695,7 @@ function wpbr_rollback_chunk($batch_id, $ids) {
             continue;
         }
 
-        $restored = wpbr_safe_overwrite($item->backup_path, $live_path);
+        $restored = wpbr_local_adapter_write($item->backup_path, $live_path);
         if ($restored['stage'] === 'busy') {
             $log[] = wpbr_run_log_line($item->staged_filename, __('skipped: another request is writing this file right now. Nothing was changed; roll this row back again in a moment.', 'wpbr-bulk-replace'));
             $outcomes[] = wpbr_outcome_entry($item, 'skipped_file_busy');
@@ -767,7 +764,7 @@ function wpbr_rollback_chunk($batch_id, $ids) {
             'status' => 'matched',
             'processed_at' => null,
             'notes' => trim(($item->notes ? $item->notes.' | ' : '') . __('Rolled back: previous file restored from backup', 'wpbr-bulk-replace')),
-        ), array('id' => $item->id));
+        ) + wpbr_intent_cleared(), array('id' => $item->id));
         $log[] = wpbr_run_log_line($item->staged_filename, __('rolled back: previous file restored', 'wpbr-bulk-replace'));
         $outcomes[] = wpbr_outcome_entry($item, 'rolled_back');
         wpbr_record_outcome($item->id, 'rolled_back');
@@ -860,8 +857,23 @@ function wpbr_process_backup_replace_chunk($batch_id, $limit, $ids = array()) {
     $results = array();
     $outcomes = array();
     $halted = '';
+    // A private location is checked for room for EVERY backup still to make in the batch (the remaining files, the temporary
+    // copy and a margin), before each row, from the free space as it is now. A site without one is unchanged.
+    $remaining_sizes = function_exists('wpbr_storage_active_dir') && wpbr_storage_active_dir() !== '' ? wpbr_storage_remaining_backup_sizes($batch, $all_items) : array();
     foreach ($items as $item) {
+        if ($remaining_sizes) {
+            $refusal = wpbr_storage_batch_space_refusal($remaining_sizes);
+            if ($refusal) {
+                $log[] = sprintf(
+                    /* translators: %s is how much space is needed and how much is free. */
+                    __('Stopped: the backups folder does not have room for the backups this batch still has to make (%s). Nothing further was written; free some space or move the folder, then run the remaining rows.', 'wpbr-bulk-replace'),
+                    $refusal['detail']
+                );
+                return array('log' => $log, 'processed' => $processed, 'remaining' => 0, 'results' => $results, 'outcomes' => $outcomes, 'chunk_outcome' => 'blocked_insufficient_space');
+            }
+        }
         $outcome = wpbr_process_one_item($item, $batch, $all_items, $shared_paths);
+        unset($remaining_sizes[(int) $item->id]);
         $line = $outcome['line'];
         $log[] = $line;
         $processed++;
@@ -968,6 +980,9 @@ function wpbr_outcome_codes() {
         'blocked_directory_not_writable'      => 'failed',
         'blocked_backup_changed'              => 'failed',
         'skipped_file_busy'                   => 'skipped',
+        'skipped_storage_conflict'            => 'skipped',
+        'skipped_storage_unsupported'         => 'skipped',
+        'skipped_storage_unavailable'         => 'skipped',
         'blocked_lock_unavailable'            => 'failed',
         'failed_backup_unverified'            => 'failed',
         'failed_write_renamed_file'           => 'failed',
@@ -1086,8 +1101,8 @@ function wpbr_copy_matches($original, $copy) {
  * full disk or a dropped connection, leaves it truncated with the original gone. Every alternative
  * was tried and refused by the filesystem: a temp file in another directory cannot be renamed in,
  * links and symlinks need the directory, and neither can the file be unlinked nor the directory's
- * permissions changed by a user who does not own it (docs/research/storage-compat/SAF-3-IN-PLACE-FALLBACK.md
- * on PR #148 records the experiment). So there is no safe way, and none is attempted: the caller
+ * permissions changed by a user who does not own it (the storage-compatibility research
+ * records the experiment). So there is no safe way, and none is attempted: the caller
  * refuses, names the folder, and changes nothing.
  *
  * @param string $live Absolute path of the file that would be overwritten.
@@ -1117,6 +1132,26 @@ function wpbr_fs_ops() {
         $ops = array_merge($ops, $GLOBALS['wpbr_test_fs_ops']);
     }
     return $ops;
+}
+
+/**
+ * What a person is told when no storage adapter owns the file a row would write.
+ */
+function wpbr_unclaimed_file_message() {
+    return __('blocked: this file is stored somewhere WPBR Bulk Replace cannot safely write to, so nothing was changed.', 'wpbr-bulk-replace');
+}
+
+/**
+ * Write $source over $live through the adapter that owns $live; the engine's stage array comes back unchanged.
+ * A file no adapter owns is reported as `temp_failed` (nothing written) so the caller's existing handling applies.
+ */
+function wpbr_local_adapter_write($source, $live, $expected_sha = '') {
+    $adapter = wpbr_storage_adapter_for($live);
+    if (!$adapter) {
+        return array('stage' => 'temp_failed');
+    }
+    $base = $expected_sha !== '' ? new WPBR_Storage_Fingerprint($expected_sha, null) : null;
+    return $adapter->write($live, $source, $base)->to_stage_array();
 }
 
 /**
@@ -1310,7 +1345,7 @@ function wpbr_sweep_stale_temps($dir, $force = false) {
  * @param string $live   Absolute path of the existing file to overwrite.
  * @return array{stage:string} stage: written | temp_failed | dir_not_writable | busy | unverified
  */
-function wpbr_safe_overwrite($source, $live) {
+function wpbr_safe_overwrite($source, $live, $expected_sha = '') {
     $ops  = wpbr_fs_ops();
     $want = call_user_func($ops['sha256'], $source);
     if ($want === '') {
@@ -1370,12 +1405,20 @@ function wpbr_safe_overwrite($source, $live) {
         if ($group !== false) {
             @chgrp($tmp, $group);   // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chgrp -- Best effort, and only a group this user belongs to can be applied; it keeps the replaced file's group on the replacement.
         }
+        // The last look before the rename (ADR case b): when the caller says what the live file should be, something else
+        // having changed it since is not overwritten. This catches a change that is VISIBLE here; one that lands between this
+        // check and the rename cannot be seen (docs/engineering/GAP-LEDGER.md G6) and is not claimed to be excluded.
+        if ($expected_sha !== '' && call_user_func($ops['sha256'], $dest) !== $expected_sha) {
+            wp_delete_file($tmp);
+            return array('stage' => 'conflict');
+        }
         if (!@call_user_func($ops['rename'], $tmp, $dest)) {
             wp_delete_file($tmp);
             return array('stage' => 'temp_failed');   // a failed rename leaves the destination as it was
         }
         $state['done'] = true;
-        return array('stage' => call_user_func($ops['sha256'], $dest) === $want ? 'written' : 'unverified');
+        $seen = call_user_func($ops['sha256'], $dest);
+        return $seen === $want ? array('stage' => 'written') : array('stage' => 'unverified', 'observed' => $seen);
     } finally {
         $state['done'] = $state['done'] || !is_file($state['tmp']);
         if (!is_file($state['tmp'])) {
@@ -1502,6 +1545,11 @@ function wpbr_process_one_item($item, $batch, $all_items = array(), $shared_path
             __('skipped: could not work out a file path from “%s”', 'wpbr-bulk-replace'),
             $file_url
         ), 'skipped_path_unresolvable');
+    }
+    // A reference on a stream wrapper (vip://, s3://) is not a path on this server: it goes through the adapter that owns it, end to
+    // end, and nothing below - which assumes a local disk - is consulted (includes/storage-remote.php).
+    if (wpbr_ref_is_stream_uri($live_path)) {
+        return wpbr_process_remote_item($item, $batch, $live_path, $file_url);
     }
     if (!wpbr_path_is_in_uploads($live_path)) {
         return wpbr_run_result('skipped', $item->staged_filename, sprintf(
@@ -1674,6 +1722,27 @@ function wpbr_process_one_item($item, $batch, $all_items = array(), $shared_path
         ), 'blocked_backup_changed');
     }
 
+    // Exactly one adapter owns this file; if none does (or two claim it) nothing is written (SAF-2).
+    $adapter = wpbr_storage_adapter_for($live_path);
+    if (!$adapter) {
+        return wpbr_run_result('failed', $item->staged_filename, wpbr_unclaimed_file_message(), 'blocked_unsupported_storage');
+    }
+
+    // A row that died after recording its intent: look at the file and conclude from the intent's two possibilities
+    // (includes/storage-intent.php). Rows without an intent behave exactly as before.
+    $landed = false;
+    $backed_up = null;   // set when THIS request takes the backup: only then is the live file known to equal it
+    if (wpbr_intent_pending($item)) {
+        $seen = wpbr_intent_classify($item, $adapter, $live_path);
+        if ($seen === 'original') {
+            wpbr_intent_clear($item->id);   // the write did not land: carry on as a normal row
+        } elseif ($seen === 'replacement' && $backup_path) {
+            $landed = true;                 // it landed: commit it below, without a second write
+        } elseif ($seen === 'unknown') {
+            return wpbr_hold_unknown_intent($item, $live_path, $backup_path);
+        }
+    }
+
     if (!$backup_path) {
         // No record of a backup, but the live file is already byte-for-byte the
         // staged file: the replacement happened and the record of it did not.
@@ -1686,34 +1755,29 @@ function wpbr_process_one_item($item, $batch, $all_items = array(), $shared_path
                 'status' => 'replaced',
                 'processed_at' => current_time('mysql'),
                 'notes' => trim(($item->notes ? $item->notes.' | ' : '') . __('This file was already in place when the row was processed, so no backup was taken and this row cannot be rolled back. That happens when an earlier run replaced the file but was interrupted before it could record it.', 'wpbr-bulk-replace')),
-            ), array('id' => $item->id));
+            ) + wpbr_intent_cleared(), array('id' => $item->id));
             return wpbr_run_result('success', $item->staged_filename, __('already in place from an earlier run; nothing was overwritten and no backup was taken', 'wpbr-bulk-replace'), 'replaced_already_in_place');
         }
 
-        // About to put a copy of a document in the backups folder. Measured now, once per request, not
-        // read from a day-old verdict; and decided here in the engine, so no screen, job or click can skip it.
-        $gate = wpbr_privacy_gate('backups', array('max_age' => 0, 'files' => array($live_path)));
-        if (!$gate['allow']) {
-            if ($gate['contradicted']) {
-                wpbr_log((int) $item->batch_id, (int) $item->id, $item->staged_filename, 'privacy_gate', 'failed', __('A deployer attestation says this folder is private, but measurement shows it is readable from the web. The measurement wins.', 'wpbr-bulk-replace'));
-            }
-            if ($gate['code'] === 'blocked_exposed') {
-                return wpbr_run_result('failed', $item->staged_filename, $gate['message'], 'blocked_exposed');
-            }
-            if ($gate['code'] === 'blocked_unmeasured') {
-                return wpbr_run_result('failed', $item->staged_filename, $gate['message'], 'blocked_unmeasured');
-            }
-            if ($gate['code'] === 'blocked_unsupported_storage') {
-                return wpbr_run_result('failed', $item->staged_filename, $gate['message'], 'blocked_unsupported_storage');
-            }
-            return wpbr_run_result('failed', $item->staged_filename, $gate['message'], 'blocked_unproven');
+        // About to put a copy of a document in the backups folder: the privacy gate decides, here in the engine.
+        $refusal = wpbr_backup_gate_refusal($item, $live_path);
+        if ($refusal) {
+            return $refusal;
         }
-        if ($gate['attested']) {
-            wpbr_log((int) $item->batch_id, (int) $item->id, $item->staged_filename, 'privacy_gate', 'success', sprintf(
-                /* translators: %s is the reason the deployer gave. */
-                __('Private by deployer attestation: %s', 'wpbr-bulk-replace'),
-                $gate['attestation_reason']
-            ));
+
+        // A private location is checked for room before the copy: the file, the sibling temporary copy a verified overwrite
+        // writes, and a margin. A full disk is a refusal here, not a partial write. Sites with no private location are
+        // unchanged.
+        if (function_exists('wpbr_storage_active_dir') && wpbr_storage_active_dir() !== '') {
+            $room = wpbr_storage_check_room(wpbr_backups_dir(), array((int) @filesize($live_path)));
+            if ($room['status'] === 'fail') {
+                return wpbr_run_result('failed', $item->staged_filename, sprintf(
+                    /* translators: 1: a file path, 2: how much space is needed and how much is free. */
+                    __('failed: not enough free space in the backups folder to back up %1$s safely (%2$s). Nothing was overwritten.', 'wpbr-bulk-replace'),
+                    $live_path,
+                    $room['detail']
+                ), 'failed_backup_copy');
+            }
         }
 
         // wp_unique_filename() because the name is only a post id, the current
@@ -1724,7 +1788,8 @@ function wpbr_process_one_item($item, $batch, $all_items = array(), $shared_path
             $item->matched_post_id.'_'.time().'_'.basename($live_path)
         );
         $backup_path = wpbr_backups_dir() . '/' . $backup_filename;
-        if (!copy($live_path, $backup_path)) {
+        $backed_up = $adapter->backup($live_path, $backup_path);
+        if ($backed_up->status === WPBR_Storage_Result::UNAVAILABLE) {
             return wpbr_run_result('failed', $item->staged_filename, sprintf(
                 /* translators: %s is a file path. */
                 __('failed: could not back up %s', 'wpbr-bulk-replace'),
@@ -1735,7 +1800,7 @@ function wpbr_process_one_item($item, $batch, $all_items = array(), $shared_path
         // restored as the original. Read it back before anything depends on it. (A backup
         // kept from an earlier, interrupted run is not compared with the live file - the live
         // file may legitimately have changed since - and is only used as it stands.)
-        if (!wpbr_copy_matches($live_path, $backup_path)) {
+        if (!$backed_up->is_ok()) {
             wp_delete_file($backup_path);
             return wpbr_run_result('failed', $item->staged_filename, sprintf(
                 /* translators: %s is a file path. */
@@ -1762,6 +1827,18 @@ function wpbr_process_one_item($item, $batch, $all_items = array(), $shared_path
                 $backup_path
             ), 'failed_backup_not_recorded');
         }
+
+        /**
+         * A verified backup of the original is now on disk AND recorded on the row.
+         *
+         * For an extension that keeps a second copy somewhere else (Cloud Storage). It is told after the fact: nothing it does
+         * can stop, delay or change this row, and nothing it returns is read. It must not write the row, the backup or its marker.
+         *
+         * @param object $item            The row, with `backup_path` and `original_sha256` set.
+         * @param string $backup_path     Absolute path of the backup, inside the backups folder.
+         * @param string $original_sha256 Hash of the original, as recorded.
+         */
+        do_action('wpbr_backup_recorded', $item, $backup_path, $item->original_sha256);
     }
 
     // If a different filename was asked for, write the file under the new name
@@ -1862,9 +1939,40 @@ function wpbr_process_one_item($item, $batch, $all_items = array(), $shared_path
         ), 'replaced_renamed');
     }
 
-    $written = wpbr_safe_overwrite($item->staged_path, $live_path);
+    if (!$landed) {
+        // Write-ahead: what is about to happen is recorded before it happens, so a death in the middle can be concluded from.
+        $base_sha = wpbr_file_sha256($backup_path);
+        $new_sha  = wpbr_file_sha256($item->staged_path);
+        if ($base_sha === '' || $new_sha === '' || !wpbr_intent_begin($item, $adapter, $base_sha, $new_sha, $backup_path, $live_path)) {
+            return wpbr_run_result('failed', $item->staged_filename, sprintf(
+                /* translators: %s is a file path. */
+                __('failed: the backup was written to %s but the database would not record it, so nothing was overwritten. Nothing on the site has changed; try this row again.', 'wpbr-bulk-replace'),
+                $backup_path
+            ), 'failed_backup_not_recorded');
+        }
+        $base = ($backed_up && $backed_up->fingerprint) ? $backed_up->fingerprint : null;
+        $written = $adapter->write($live_path, $item->staged_path, $base)->to_stage_array();
+        if ($written['stage'] !== 'written' && $written['stage'] !== 'unverified') {
+            wpbr_intent_clear($item->id);   // known not to have landed: the live file is as it was
+        }
+    } else {
+        $written = array('stage' => 'written');
+    }
     if ($written['stage'] === 'busy') {
         return wpbr_run_result('skipped', $item->staged_filename, __('skipped: another request is writing this file right now. Nothing was changed; run this row again in a moment.', 'wpbr-bulk-replace'), 'skipped_file_busy');
+    }
+    if ($written['stage'] === 'conflict') {
+        // Something else changed the file after it was backed up. Its bytes are left exactly as they are. The backup holds the
+        // version before that change, so it is detached from the row: the next run takes a fresh one of what is there now
+        // instead of reusing this and overwriting the newer bytes. The file itself is kept.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; a write, and nothing here is cached, so there is nothing to invalidate.
+        $wpdb->update($items_table, array('backup_path' => null, 'original_sha256' => null), array('id' => $item->id));
+        return wpbr_run_result('skipped', $item->staged_filename, sprintf(
+            /* translators: 1: a file path (the live file), 2: a file path (the earlier copy). */
+            __('skipped: %1$s was changed by something else after it was backed up, so it was left exactly as it is now and nothing was overwritten. A copy of the earlier version is kept at %2$s. Check the file, then run this row again.', 'wpbr-bulk-replace'),
+            $live_path,
+            $backup_path
+        ), 'skipped_storage_conflict');
     }
     if ($written['stage'] === 'lock_unavailable') {
         return wpbr_run_result('failed', $item->staged_filename, wpbr_lock_unavailable_message(), 'blocked_lock_unavailable');
@@ -1887,7 +1995,7 @@ function wpbr_process_one_item($item, $batch, $all_items = array(), $shared_path
     if ($written['stage'] === 'unverified') {
         // The live file may be half a file. Put the original back and prove it, or protect the
         // backup and stop (includes/recovery.php).
-        return wpbr_recover_failed_overwrite($item, $live_path, $backup_path);
+        return wpbr_recover_failed_overwrite($item, $live_path, $backup_path, isset($written['observed']) ? (string) $written['observed'] : '');
     }
     // Same URL, new bytes: record when, so a link to this file can say so.
     // See includes/asset-versions.php.
@@ -1906,7 +2014,7 @@ function wpbr_process_one_item($item, $batch, $all_items = array(), $shared_path
         'status' => 'replaced',
         'backup_path' => $backup_path,
         'processed_at' => current_time('mysql'),
-    ), array('id' => $item->id));
+    ) + wpbr_intent_committed(wpbr_file_sha256($item->staged_path)), array('id' => $item->id));
 
     return wpbr_run_result('success', $item->staged_filename, sprintf(
         /* translators: %s is a file path. */
@@ -2093,7 +2201,6 @@ function wpbr_ajax_delete_backups() {
 
     $log = array();
     $done = 0;
-    $backups_dir = realpath(wpbr_backups_dir());
     foreach ($items as $item) {
         if ($item->status !== 'verified') {
             $log[] = wpbr_run_log_line($item->staged_filename, __('skipped, not marked verified yet', 'wpbr-bulk-replace'));
@@ -2113,7 +2220,7 @@ function wpbr_ajax_delete_backups() {
             $done++;
             continue;
         }
-        if (!wpbr_path_is_within(wpbr_backups_dir(), $item->backup_path)) {
+        if (!wpbr_path_in_storage_roots($item->backup_path)) {
             $log[] = wpbr_run_log_line($item->staged_filename, __('REFUSED, backup path is outside the backups folder', 'wpbr-bulk-replace'));
             continue;
         }

@@ -33,7 +33,7 @@ if (!defined('ABSPATH')) exit;
  * An add-on checks this rather than the plugin version, so it can support a
  * range of releases without a table of version numbers.
  */
-define('WPBR_EXTENSION_API', 1);
+define('WPBR_EXTENSION_API', 2);
 
 /**
  * That this release announces a match being cleared.
@@ -58,6 +58,16 @@ define('WPBR_ANNOUNCES_CLEARED_MATCHES', true);
  * docs/EXTENDING.md.
  */
 define('WPBR_ANNOUNCES_OUTCOME_CODES', true);
+
+/**
+ * That the Settings screen has a slot for each of its tabs: `settings_license`, `settings_matching`, `settings_addons` and `settings_ai`.
+ *
+ * A capability marker, not an API bump (adding a slot never bumps WPBR_EXTENSION_API). An add-on that wants to put each of its
+ * sections on the right tab checks this and, when it is absent, declares only the older single `settings` slot, which every release
+ * draws. That is what lets a newer add-on run on an older Free without losing a section: a release that never heard of the new slots
+ * would store them and never draw them. See "Slots" in docs/EXTENDING.md.
+ */
+define('WPBR_SETTINGS_TAB_SLOTS', true);
 
 /**
  * The one brand colour the plugin draws with.

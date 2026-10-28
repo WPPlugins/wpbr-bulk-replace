@@ -30,9 +30,10 @@ function wpbr_halting_outcomes() {
  * @param object $item        The batch item (original_sha256 may be empty on a row from before SAF-4).
  * @param string $live_path
  * @param string $backup_path
+ * @param string $expected_live_sha If given, the original is put back only over a live file that still hashes to this; anything else is someone else's change and is not written over.
  * @return array{state:string,backup_sha256:string} state: restored | backup_unverified | restore_failed
  */
-function wpbr_restore_original($item, $live_path, $backup_path) {
+function wpbr_restore_original($item, $live_path, $backup_path, $expected_live_sha = '') {
     $backup_hash = wpbr_file_sha256($backup_path);
     $expected    = !empty($item->original_sha256) ? (string) $item->original_sha256 : '';
 
@@ -42,7 +43,7 @@ function wpbr_restore_original($item, $live_path, $backup_path) {
         return array('state' => 'backup_unverified', 'backup_sha256' => $backup_hash);
     }
 
-    $written = wpbr_safe_overwrite($backup_path, $live_path);
+    $written = wpbr_local_adapter_write($backup_path, $live_path, $expected_live_sha);
     if ($written['stage'] === 'written' && wpbr_file_sha256($live_path) === $backup_hash) {
         return array('state' => 'restored', 'backup_sha256' => $backup_hash);
     }
@@ -108,10 +109,12 @@ function wpbr_needs_attention_message($item, $live_path, $backup_path, $backup_v
  *
  * @return array The row's result, as the engine builds it.
  */
-function wpbr_recover_failed_overwrite($item, $live_path, $backup_path) {
-    $restore = wpbr_restore_original($item, $live_path, $backup_path);
+function wpbr_recover_failed_overwrite($item, $live_path, $backup_path, $observed_sha = '') {
+    // $observed_sha is what the read-back saw after our write: the restore puts the original back only over exactly that.
+    $restore = wpbr_restore_original($item, $live_path, $backup_path, $observed_sha);
 
     if ($restore['state'] === 'restored') {
+        wpbr_intent_clear($item->id);   // the original is proved back: nothing is pending
         return wpbr_run_result('failed', $item->staged_filename, sprintf(
             /* translators: 1: a file path. */
             __('failed: the new file did not match the staged file when it was read back, so the original was put back and checked. %1$s is as it was. The row was not replaced; nothing else in this run was started.', 'wpbr-bulk-replace'),
@@ -135,13 +138,20 @@ function wpbr_recover_failed_overwrite($item, $live_path, $backup_path) {
  * again by any row, in any batch, until the first is resolved.
  *
  * @param string $live_path
+ * @param string $own_backup The calling row's own backup, whose pending-intent marker does not hold the path against that row.
  * @return bool
  */
-function wpbr_live_path_is_held($live_path) {
+function wpbr_live_path_is_held($live_path, $own_backup = '') {
     $want = wp_normalize_path((string) (realpath($live_path) ?: $live_path));
 
-    foreach (wpbr_protected_backups_in(wpbr_backups_dir()) as $info) {
+    foreach (wpbr_protected_backups_in_roots() as $backup => $info) {
         if (is_array($info) && !empty($info['live_path']) && wp_normalize_path($info['live_path']) === $want) {
+            // A row's OWN pending intent protects its backup from the moment it is recorded (so a release that does not know the intent
+            // still holds the path). That marker is how the row finds its way back to the file, not a reason to refuse it: it is
+            // concluded by the intent classification. Any other marker, and every row waiting for attention, still holds the path.
+            if ($own_backup !== '' && wp_normalize_path((string) $backup) === wp_normalize_path($own_backup) && isset($info['reason']) && $info['reason'] === 'intent_pending') {
+                continue;
+            }
             return true;
         }
     }
@@ -182,6 +192,9 @@ function wpbr_complete_interrupted_attention($batch_id = 0) {
     foreach ((array) $rows as $row) {
         if (!is_file(wpbr_protection_sidecar_path($row->backup_path))) continue;
         $info = wpbr_read_protection($row->backup_path);
+        // A remote write protects its backup the moment its intent is recorded (so a release that does not know the intent still holds
+        // it). That is a write in progress, not a failure waiting for a person: the next run concludes it from what is stored.
+        if (is_array($info) && isset($info['reason']) && $info['reason'] === 'intent_pending') continue;
         $code = (is_array($info) && isset($info['reason']) && $info['reason'] === 'backup_unverified') ? 'needs_attention_backup_unverified' : 'needs_attention_restore_failed';
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; a write, and nothing here is cached, so there is nothing to invalidate.
         $wpdb->update(wpbr_table_items(), array('status' => 'needs_attention', 'processed_at' => null), array('id' => (int) $row->id));

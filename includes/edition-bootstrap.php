@@ -42,9 +42,9 @@ define('WPBR_PLUGIN_URL', plugin_dir_url(WPBRDIR_PLUGIN_FILE));
  * at runtime means `get_plugin_data()`, which is admin-only and reads the file
  * on every load. `tests/PackagingTest.php` asserts the two agree.
  */
-define('WPBR_VERSION', '1.0.1');
+define('WPBR_VERSION', '1.3.0');
 
-define('WPBR_DB_VERSION', '2.9');
+define('WPBR_DB_VERSION', '3.1');
 // Bump to re-run directory hardening on every existing install.
 define('WPBR_PROTECT_VERSION', '1');
 
@@ -89,12 +89,24 @@ require_once WPBR_PLUGIN_DIR . 'includes/attachment-links.php';
 require_once WPBR_PLUGIN_DIR . 'includes/matching.php';
 require_once WPBR_PLUGIN_DIR . 'includes/references.php';
 require_once WPBR_PLUGIN_DIR . 'includes/backup-protection.php';
+require_once WPBR_PLUGIN_DIR . 'includes/storage-adapter-capabilities.php';
+require_once WPBR_PLUGIN_DIR . 'includes/storage-adapter-fingerprint.php';
+require_once WPBR_PLUGIN_DIR . 'includes/storage-adapter-result.php';
+require_once WPBR_PLUGIN_DIR . 'includes/storage-adapter.php';
+require_once WPBR_PLUGIN_DIR . 'includes/storage-adapter-registry.php';
+require_once WPBR_PLUGIN_DIR . 'includes/storage-intent.php';
+require_once WPBR_PLUGIN_DIR . 'includes/storage-remote.php';
+require_once WPBR_PLUGIN_DIR . 'includes/storage-adapter-local.php';
+require_once WPBR_PLUGIN_DIR . 'includes/private-storage.php';
 require_once WPBR_PLUGIN_DIR . 'includes/recovery.php';
 require_once WPBR_PLUGIN_DIR . 'includes/privacy-gate.php';
 require_once WPBR_PLUGIN_DIR . 'includes/privacy-notices.php';
+require_once WPBR_PLUGIN_DIR . 'includes/admin-storage.php';
+require_once WPBR_PLUGIN_DIR . 'includes/host-probe.php';
 require_once WPBR_PLUGIN_DIR . 'includes/site-deletion-guard.php';
 require_once WPBR_PLUGIN_DIR . 'includes/retry-restore.php';
 require_once WPBR_PLUGIN_DIR . 'includes/recovery-panel.php';
+require_once WPBR_PLUGIN_DIR . 'includes/engine-services.php';
 require_once WPBR_PLUGIN_DIR . 'includes/ajax.php';
 require_once WPBR_PLUGIN_DIR . 'includes/admin-batches.php';
 require_once WPBR_PLUGIN_DIR . 'includes/admin-truncate.php';
@@ -279,7 +291,7 @@ function wpbr_notice_behaviour() {
           notice.appendChild(btn);
         }
 
-        if (notice.classList.contains('notice-error')) return;
+        if (notice.classList.contains('notice-error') || notice.classList.contains('wpbr-persist')) return;
 
         setTimeout(function(){
           notice.classList.add('wpbr-notice-fading');
@@ -558,3 +570,4 @@ function wpbr_add_detail_help_tab() {
             . '<p>' . wp_kses_post(__('<strong>Backups are kept until you say otherwise.</strong> Nothing is deleted on a timer; cleanup is always a deliberate click &mdash; but note that deleting a backup also removes the ability to roll that file back.', 'wpbr-bulk-replace')) . '</p>',
     ));
 }
+

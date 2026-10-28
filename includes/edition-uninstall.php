@@ -14,6 +14,10 @@ require_once plugin_dir_path(WPBRDIR_UNINSTALL_FILE) . 'includes/paths.php';
 require_once plugin_dir_path(WPBRDIR_UNINSTALL_FILE) . 'includes/data-inventory.php';
 // Functions only. The backups a failed restore left as the only good copy of a file are kept below.
 require_once plugin_dir_path(WPBRDIR_UNINSTALL_FILE) . 'includes/backup-protection.php';
+// Functions only. A row whose write was recorded as intended and never concluded holds its backup like a row waiting for attention.
+require_once plugin_dir_path(WPBRDIR_UNINSTALL_FILE) . 'includes/storage-intent.php';
+// Functions only. The roots that ever held backups: old ones are cleaned like the current one, a private one is never touched.
+require_once plugin_dir_path(WPBRDIR_UNINSTALL_FILE) . 'includes/private-storage.php';
 
 $wpbr_settings = get_option('wpbr_settings', array());
 $wpbr_delete   = is_array($wpbr_settings) && !empty($wpbr_settings['delete_data_on_uninstall']);

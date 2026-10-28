@@ -65,6 +65,9 @@ function wpbr_file_is_prefix_of($candidate, $whole) {
  *   class: absent | empty | original | replacement | partial_replacement | partial_original | unexpected
  */
 function wpbr_retry_classify_live($live_path, $backup_path, $staged_path, $original_sha256) {
+    if (wpbr_ref_is_stream_uri($live_path)) {
+        return wpbr_retry_classify_remote($live_path, $staged_path, $original_sha256);   // host-managed storage: includes/storage-remote.php
+    }
     clearstatcache(true, $live_path);
     if (!file_exists($live_path)) {
         return array('class' => 'absent', 'fingerprint' => null, 'size' => null);
@@ -96,11 +99,18 @@ function wpbr_retry_classify_live($live_path, $backup_path, $staged_path, $origi
  */
 function wpbr_retry_live_path($item, $batch) {
     $info = $item->backup_path ? wpbr_read_protection($item->backup_path) : null;
-    if (is_array($info) && !empty($info['live_path']) && wpbr_path_is_in_uploads($info['live_path'])) {
-        return (string) $info['live_path'];
+    if (is_array($info) && !empty($info['live_path'])) {
+        if (wpbr_ref_is_stream_uri($info['live_path'])) {
+            if (wpbr_remote_ref_allowed($info['live_path'])) return (string) $info['live_path'];
+        } elseif (wpbr_path_is_in_uploads($info['live_path'])) {
+            return (string) $info['live_path'];
+        }
     }
     $url  = wpbr_reference_current($batch, $item->matched_post_id)['value'];
     $path = $url ? wpbr_url_to_upload_path($url) : '';
+    if ($path && wpbr_ref_is_stream_uri($path)) {
+        return wpbr_remote_ref_allowed($path) ? $path : '';
+    }
     return ($path && wpbr_path_is_in_uploads($path)) ? $path : '';
 }
 
@@ -132,7 +142,7 @@ function wpbr_retry_inspect($item_id) {
             (string) $item->backup_path
         ));
     }
-    $backup_hash = ($item->backup_path && is_file($item->backup_path)) ? wpbr_file_sha256($item->backup_path) : '';
+    $backup_hash = ($item->backup_path && wpbr_backup_available($item)) ? wpbr_file_sha256($item->backup_path) : '';
     if ($backup_hash === '' || $backup_hash !== $item->original_sha256) {
         return wpbr_retry_refusal('refused_backup_unverified', $name, sprintf(
             /* translators: %s is the path of the backup. */
@@ -181,6 +191,9 @@ function wpbr_retry_refusal($code, $name, $message) {
  * @return string The path of the kept copy, or '' when it could not be made and verified.
  */
 function wpbr_retry_keep_current_contents($live_path, array $fingerprint, $item) {
+    if (wpbr_ref_is_stream_uri($live_path)) {
+        return wpbr_retry_keep_remote($live_path, $fingerprint, $item);   // host-managed storage: includes/storage-remote.php
+    }
     $dir  = wpbr_backups_dir();
     $name = basename($item->backup_path) . '.unexpected-' . substr((string) $fingerprint['sha256'], 0, 12);
     $dest = $dir . '/' . wp_unique_filename($dir, $name);
@@ -252,7 +265,7 @@ function wpbr_retry_restore($item_id, array $args = array()) {
         if ($choice === 'keep') {
             wpbr_asset_version_register($live);
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; a write, and nothing here is cached, so there is nothing to invalidate.
-            $wpdb->update(wpbr_table_items(), array('status' => 'replaced', 'processed_at' => current_time('mysql')), array('id' => (int) $item->id));
+            $wpdb->update(wpbr_table_items(), array('status' => 'replaced', 'processed_at' => current_time('mysql')) + wpbr_intent_committed(is_array($look['fingerprint']) && isset($look['fingerprint']['sha256']) ? (string) $look['fingerprint']['sha256'] : ''), array('id' => (int) $item->id));   // the bytes kept are the bytes a later rollback must find there
             @unlink(wpbr_protection_sidecar_path($backup)); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Releasing the marker is the last step, after the row no longer needs the protection.
             return wpbr_retry_finish($done('retry_replacement_kept', __('The new file was already in place and has been kept. The original is still saved and this row can be rolled back.', 'wpbr-bulk-replace')), $look);
         }
@@ -286,6 +299,25 @@ function wpbr_retry_restore($item_id, array $args = array()) {
         if ($kept === '') {
             return wpbr_retry_finish(wpbr_retry_refusal('refused_could_not_keep_current_contents', $name, __('A verified copy of the current contents could not be kept, so they were not overwritten. Nothing was written.', 'wpbr-bulk-replace')), $look);
         }
+    }
+
+    // Host-managed storage: the adapter puts the original back only over exactly what was inspected, and the answer is read fresh.
+    if (wpbr_ref_is_stream_uri($live)) {
+        $remote = wpbr_retry_write_remote($backup, $live, $look['fingerprint'], $item->original_sha256);
+        if ($remote['stage'] === 'conflict') {
+            return wpbr_retry_finish(wpbr_retry_refusal('refused_confirmation_stale', $name, __('The file changed after you looked at it, so it was not overwritten. Nothing was written. Review its current contents and confirm again.', 'wpbr-bulk-replace')), $look);
+        }
+        if (!$remote['verified']) {
+            return wpbr_retry_finish($done('needs_attention_retry_failed', __('The original could not be put back this time either. It is still safe and unchanged in the backups folder. Check that the storage is reachable and that this site may write to it, then try again, or copy the backup over the live file by hand.', 'wpbr-bulk-replace')), $look);
+        }
+        $text = $kept !== ''
+            ? sprintf(
+                /* translators: %s is the path of the copy that was kept. */
+                __('The original was put back and checked. The contents it replaced are kept at %s.', 'wpbr-bulk-replace'),
+                $kept
+            )
+            : __('The original was put back and checked.', 'wpbr-bulk-replace');
+        return wpbr_retry_finish($done('retry_restored', wpbr_retry_release($item, $backup, $live, $text)), $look);
     }
 
     // Restore, and accept only a live file that hashes to the original.

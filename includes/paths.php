@@ -231,9 +231,14 @@ function wpbr_backups_dir() {
     $upload_dir = wp_upload_dir();
     $dir = $upload_dir['basedir'] . '/wpbr-backups';
 
+    // wp-config pin, then a recorded private location (wpbr_storage_activate()), then the admin setting, then the default.
+    // With no location recorded this is the order it has always had.
     $pinned = wpbr_pinned_dir('backups');
+    $active = $pinned === '' && function_exists('wpbr_storage_active_dir') ? wpbr_storage_active_dir() : '';
     if ($pinned !== '') {
         $dir = $pinned;
+    } elseif ($active !== '') {
+        $dir = $active;
     } elseif (function_exists('wpbr_get_setting')) {
         $custom = wpbr_validate_custom_dir(wpbr_get_setting('backups_dir', ''));
         if ($custom) $dir = $custom;
@@ -265,6 +270,11 @@ function wpbr_externally_pinned_dirs() {
         if ($path === '') continue;
         if (wpbr_validate_custom_dir($path) !== '') continue;   // inside wp-content; uninstall handles it
         $out[$label] = $path;
+    }
+    // A private location chosen on the Settings screen is outside wp-content too, and is kept on uninstall the same way.
+    if (function_exists('wpbr_storage_active_dir') && wpbr_storage_active_dir() !== '') {
+        $registry = wpbr_storage_registry();
+        $out[__('private backups location', 'wpbr-bulk-replace')] = !empty($registry['active']['root']) ? $registry['active']['root'] : wpbr_storage_active_dir();
     }
     return $out;
 }
@@ -310,6 +320,8 @@ function wpbr_dir_display_name($which) {
  */
 function wpbr_dir_is_removable_on_uninstall($dir) {
     if (!$dir || !is_dir($dir)) return false;
+    // A private location is preserved on uninstall whatever else is true of it.
+    if (function_exists('wpbr_storage_dir_is_preserved') && wpbr_storage_dir_is_preserved($dir)) return false;
 
     $real    = realpath($dir);
     $content = defined('WP_CONTENT_DIR') ? realpath(WP_CONTENT_DIR) : false;
@@ -401,6 +413,28 @@ function wpbr_url_without_decoration($url) {
  * Returns an absolute path, or '' if the URL doesn't look like an upload.
  */
 function wpbr_url_to_upload_path($url) {
+    $path = wpbr_url_to_local_upload_path($url);
+    /**
+     * Where the original of this URL really lives, when it is not a file in the uploads folder.
+     *
+     * For a storage module that keeps the authoritative original in remote storage it owns (Cloud Storage). Return a reference
+     * (a `scheme://...` string) that an adapter registered with `wpbr_storage_adapters` claims, or '' to leave the local path alone.
+     * A reference that no registered adapter claims, or that is not a stream-style reference, is ignored. The engine then takes the
+     * adapter route for the row (includes/storage-remote.php); nothing here writes anything.
+     *
+     * @param string $ref  '' by default.
+     * @param string $url  The stored file URL.
+     * @param string $path What the local mapping gave (may be '').
+     */
+    $ref = (string) apply_filters('wpbr_remote_original_ref', '', (string) $url, (string) $path);
+    if ($ref !== '' && wpbr_ref_is_stream_uri($ref) && function_exists('wpbr_storage_adapter_for') && wpbr_storage_adapter_for($ref)) {
+        return $ref;
+    }
+    return $path;
+}
+
+/** The local mapping of a stored URL: the file in the uploads folder it points at, or ''. */
+function wpbr_url_to_local_upload_path($url) {
     $url = trim((string) $url);
     if ($url === '') return '';
 

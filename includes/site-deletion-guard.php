@@ -26,6 +26,35 @@
 if (!defined('ABSPATH')) exit;
 
 /**
+ * What a site holds that deleting the site would DESTROY: the protected backups that sit inside the site's own uploads
+ * folder, which core empties. A protected backup in a private location outside it survives the deletion untouched (its
+ * marker is on disk, not in the dropped tables), so it neither vetoes the deletion nor needs rescuing.
+ *
+ * @param int $blog_id
+ * @return array<string,array|null>
+ */
+function wpbr_site_backups_at_risk($blog_id) {
+    $held = wpbr_site_protected_backups($blog_id);
+    if (!$held) return array();
+    $switched = false;
+    if ((int) get_current_blog_id() !== (int) $blog_id) {
+        switch_to_blog((int) $blog_id);
+        $switched = true;
+    }
+    try {
+        $uploads = wp_upload_dir();
+        $base    = $uploads['basedir'];
+    } finally {
+        if ($switched) restore_current_blog();
+    }
+    $at_risk = array();
+    foreach ($held as $path => $info) {
+        if (wpbr_path_is_within($base, $path)) $at_risk[$path] = $info;
+    }
+    return $at_risk;
+}
+
+/**
  * What a site holds that must not be destroyed: [backup path => what its marker says].
  *
  * Either marker is enough: a file with a `.wpbr-protected` marker beside it, or a row waiting for
@@ -43,7 +72,7 @@ function wpbr_site_protected_backups($blog_id) {
     }
     $found = array();
     try {
-        $found = wpbr_protected_backups_in(wpbr_backups_dir());
+        $found = wpbr_protected_backups_in_roots();
 
         // A site the plugin never ran on has no such table: the read fails, which is the answer "nothing held".
         $quiet = $wpdb->suppress_errors(true);
@@ -68,7 +97,7 @@ add_action('wp_validate_site_deletion', 'wpbr_validate_site_deletion', 10, 2);
  */
 function wpbr_validate_site_deletion($errors, $old_site) {
     if (!($errors instanceof WP_Error) || !is_object($old_site) || empty($old_site->blog_id)) return;
-    $held = wpbr_site_protected_backups((int) $old_site->blog_id);
+    $held = wpbr_site_backups_at_risk((int) $old_site->blog_id);
     if (!$held) return;
     $errors->add('wpbr_protected_backups', sprintf(
         /* translators: 1: a site address, 2: a number of files. */
@@ -147,7 +176,7 @@ function wpbr_rescue_destination($dir, $blog_id, $backup, $want, $sha256) {
 function wpbr_rescue_protected_backups($old_site) {
     if (!is_object($old_site) || empty($old_site->blog_id)) return;
     $blog_id = (int) $old_site->blog_id;
-    $held    = wpbr_site_protected_backups($blog_id);
+    $held    = wpbr_site_backups_at_risk($blog_id);
     if (!$held) return;
 
     $target = wpbr_rescue_directory(array_keys($held));
@@ -204,4 +233,43 @@ function wpbr_keep_uploads_when_rescue_failed($basedir, $site_id) {
         return WP_CONTENT_DIR . '/wpbr-nothing-to-delete-' . (int) $site_id;
     }
     return $basedir;
+}
+
+add_action('wp_uninitialize_site', 'wpbr_record_orphaned_private_location', 2, 1);
+/**
+ * A deleted site's private backups location is left in place; remember where it is.
+ *
+ * Deleting a site drops its tables and options, so the registry that said where its backups were goes with it, and nothing
+ * would list the folder any more. A network-wide record names the folder and the site it belonged to, and a note beside the
+ * files says the same. Nothing is moved or deleted: the folder is outside the site's uploads, so core does not touch it.
+ *
+ * @param WP_Site $old_site
+ */
+function wpbr_record_orphaned_private_location($old_site) {
+    if (!is_object($old_site) || empty($old_site->blog_id)) return;
+    $blog_id = (int) $old_site->blog_id;
+    switch_to_blog($blog_id);
+    try {
+        $registry = wpbr_storage_registry();
+        $active   = $registry['active'];
+        if (!$active) return;
+        $dir = wpbr_storage_norm($active['dir']);
+        $address = trim($old_site->domain . $old_site->path, '/');
+    } finally {
+        restore_current_blog();
+    }
+    $orphans = get_site_option('wpbr_storage_orphaned', array());
+    $orphans = is_array($orphans) ? $orphans : array();
+    foreach ($orphans as $o) {
+        if (is_array($o) && isset($o['dir']) && $o['dir'] === $dir) return;   // already recorded
+    }
+    $orphans[] = array('site_id' => $blog_id, 'address' => $address, 'dir' => $dir, 'root' => isset($active['root']) ? $active['root'] : '', 'deleted_at' => time());
+    update_site_option('wpbr_storage_orphaned', $orphans);
+
+    if (is_dir($dir) && wp_is_writable($dir)) {
+        /* translators: 1: a site address, 2: its former site id. */
+        $note = sprintf(__('The site %1$s (id %2$d) was deleted. These are the backups it kept. They have not been moved or deleted.', 'wpbr-bulk-replace'), $address, $blog_id) . "\n"
+            . __('Each backup is a plain copy of a file the plugin replaced; a file ending in .wpbr-protected beside it records its sha256 and the live path it came from.', 'wpbr-bulk-replace') . "\n";
+        @file_put_contents(rtrim($dir, '/') . '/SITE-DELETED-' . $blog_id . '.txt', $note);
+    }
 }

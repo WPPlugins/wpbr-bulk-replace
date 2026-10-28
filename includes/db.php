@@ -155,6 +155,29 @@ function wpbr_ensure_schema() {
     }
 }
 
+/** The columns DB 3.0 adds to the items table. */
+function wpbr_intent_columns() {
+    return array('intent_state', 'intent_attempt', 'intent_base_sha', 'intent_new_sha', 'adapter_id', 'written_sha');
+}
+
+/** Are all the DB 3.0 columns present? Checked against the live schema, never assumed. */
+function wpbr_intent_columns_present() {
+    global $wpdb;
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- The plugin's own table; a schema read that decides whether the version may be bumped, so it is never cached.
+    $have = (array) $wpdb->get_col("SHOW COLUMNS FROM {$wpdb->prefix}wpbr_batch_items");
+    return !array_diff(wpbr_intent_columns(), $have);
+}
+
+/** Do the batches and the activity log have the DB 3.1 `actor` column? Checked against the live schema, never assumed. */
+function wpbr_actor_columns_present() {
+    global $wpdb;
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- The plugin's own table; a schema read that decides whether the version may be bumped, so it is never cached.
+    $batches = (array) $wpdb->get_col("SHOW COLUMNS FROM {$wpdb->prefix}wpbr_batches");
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- The plugin's own table; the same schema read.
+    $log = (array) $wpdb->get_col("SHOW COLUMNS FROM {$wpdb->prefix}wpbr_log");
+    return in_array('actor', $batches, true) && in_array('actor', $log, true);
+}
+
 function wpbr_create_tables() {
     global $wpdb;
     $charset_collate = $wpdb->get_charset_collate();
@@ -171,6 +194,7 @@ function wpbr_create_tables() {
         source_path varchar(500) NOT NULL,
         created_at datetime NOT NULL,
         created_by bigint(20) unsigned NOT NULL,
+        actor varchar(40) NULL,
         PRIMARY KEY (id)
     ) ".$charset_collate.";";
 
@@ -192,6 +216,12 @@ function wpbr_create_tables() {
         processed_at datetime NULL,
         original_sha256 char(64) NULL,
         outcome_code varchar(40) NULL,
+        intent_state varchar(16) NULL,
+        intent_attempt varchar(32) NULL,
+        intent_base_sha char(64) NULL,
+        intent_new_sha char(64) NULL,
+        adapter_id varchar(40) NULL,
+        written_sha char(64) NULL,
         PRIMARY KEY (id),
         KEY batch_id (batch_id)
     ) ".$charset_collate.";";
@@ -223,6 +253,7 @@ function wpbr_create_tables() {
         message text NULL,
         created_at datetime NOT NULL,
         created_by bigint(20) unsigned NOT NULL,
+        actor varchar(40) NULL,
         PRIMARY KEY (id),
         KEY batch_id (batch_id),
         KEY created_at (created_at)
@@ -234,5 +265,10 @@ function wpbr_create_tables() {
     dbDelta($sql3);
     dbDelta($sql6);
 
-    update_option('wpbr_db_version', WPBR_DB_VERSION);
+    // The version is bumped only once every column of this release is verified present. A request that dies in between
+    // (or a database user that cannot ALTER) leaves the old version, the engine keeps running as it did, and the next
+    // request completes the step: dbDelta only adds what is missing, so re-running it is a no-op.
+    if (wpbr_intent_columns_present() && wpbr_actor_columns_present()) {
+        update_option('wpbr_db_version', WPBR_DB_VERSION);
+    }
 }

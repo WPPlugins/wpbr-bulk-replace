@@ -214,9 +214,13 @@ function wpbr_render_log_page() {
         echo "<th scope=\"row\" style=\"font-size:12px;font-weight:400;\">".esc_html($r->filename)."</th>";
         echo "<td style=\"font-size:12px;\">".esc_html($r->message)."</td>";
         echo "<td style=\"font-size:12px;\">";
-        echo $r->created_by
-            ? "<span title=\"".esc_attr(wpbr_user_title($r->created_by))."\">".esc_html(wpbr_user_label($r->created_by))."</span>"
-            : '&mdash;';
+        if (!empty($r->actor) && wpbr_actor_label($r->actor) !== '') {
+            echo "<span title=\"".esc_attr(wpbr_user_title($r->created_by))."\">".esc_html(wpbr_actor_label($r->actor))."</span>";
+        } else {
+            echo $r->created_by
+                ? "<span title=\"".esc_attr(wpbr_user_title($r->created_by))."\">".esc_html(wpbr_user_label($r->created_by))."</span>"
+                : '&mdash;';
+        }
         echo "</td>";
         echo "</tr>";
     }

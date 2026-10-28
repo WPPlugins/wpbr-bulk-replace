@@ -99,8 +99,14 @@ function wpbr_owned_transients() {
 function wpbr_owned_directories() {
     $dirs = array();
     if (function_exists('wpbr_staging_dir')) $dirs[] = wpbr_staging_dir();
-    if (function_exists('wpbr_backups_dir')) $dirs[] = wpbr_backups_dir();
-    return $dirs;
+    if (function_exists('wpbr_storage_roots')) {
+        // Every folder that ever held backups: an old one is cleaned like the current one (protected backups kept), and a
+        // private one is never removed (wpbr_storage_dir_is_preserved()).
+        $dirs = array_merge($dirs, wpbr_storage_roots());
+    } elseif (function_exists('wpbr_backups_dir')) {
+        $dirs[] = wpbr_backups_dir();
+    }
+    return array_values(array_unique($dirs));
 }
 
 /**
@@ -124,6 +130,7 @@ function wpbr_never_deleted() {
         'Original files that were replaced in place (the backup copy is the only remaining copy)',
         'Anything outside the staging and backups directories',
         'Staging or backup directories pinned outside wp-content by WPBR_STAGING_DIR or WPBR_BACKUPS_DIR',
+        'A private backups location recorded by the plugin, the record of every folder that ever held backups, and the network record of a deleted site\'s private folder',
         'Matching intelligence - remembered matches and abbreviations - which belongs to the Pro add-on, not to this plugin',
     );
 }

@@ -717,6 +717,15 @@
 	margin: 0 10px 8px 0;
 	padding-top: 0;
 }
+/* An add-on written before the tabs opens its list with its own "Add-ons" heading, under the panel's. One heading per panel: that repeat is
+   taken out of the accessibility tree and the page (display:none), and the anchor it sits in stays. */
+.wpbr-admin .wpbr-panel > .wpbr-extension-surface > .wpbr-pro-settings > .wpbr-pro-addons > h3:first-child {
+	display: none;
+}
+/* On the Licenses tab the panel's own heading is the h2, so the status badge is the first thing in the licence block. */
+.wpbr-admin .wpbr-panel > .wpbr-extension-surface > .wpbr-pro-settings > .wpbr-pro-licence > .wpbr-badge:first-child {
+	margin: 0 0 8px;
+}
 .wpbr-admin .wpbr-pro-licence > h3 + .wpbr-badge {
 	vertical-align: middle;
 }
@@ -840,4 +849,237 @@
     border-color: #dcdcde;
     color: #646970;
     cursor: not-allowed;
+}
+
+/* ---- settings tabs ------------------------------------------------------------------------------------------------------------
+ * The strip, the panels and the Save bar on the Settings screen (assets/wpbr-settings-tabs.js drives them). Every panel is in the
+ * page; `hidden` only hides it. Without the script the wrapper never gets `.wpbr-js`, so every panel shows, in order.
+ */
+.wpbr-admin .wpbr-tabs {
+	margin: 0 0 16px;
+	position: relative;
+}
+.wpbr-admin .wpbr-tabs__list {
+	border-bottom: 1px solid var(--wpbr-border);
+	display: flex;
+	gap: 2px;
+	overflow-x: auto;
+	padding-top: 4px; /* Room for the focus ring above the tabs; the strip scrolls, so it would clip it. */
+	scrollbar-width: none;
+}
+.wpbr-admin .wpbr-tabs__list::-webkit-scrollbar {
+	display: none;
+}
+.wpbr-admin .wpbr-tab {
+	align-items: center;
+	border: 1px solid transparent;
+	border-radius: var(--wpbr-r-md) var(--wpbr-r-md) 0 0;
+	color: var(--wpbr-muted);
+	display: inline-flex;
+	flex: none;
+	font-size: 13.5px;
+	font-weight: 600;
+	gap: 6px;
+	margin-bottom: -1px;
+	min-height: 40px;
+	padding: 0 14px;
+	text-decoration: none;
+	white-space: nowrap;
+}
+.wpbr-admin .wpbr-tab:hover {
+	background: var(--wpbr-mist);
+	color: var(--wpbr-ink);
+}
+.wpbr-admin .wpbr-tab[aria-selected="true"] {
+	background: #fff;
+	/* The field-border colour, not the pale panel border: on WordPress's grey the pale one is the same lightness as the page, so the
+	   left edge of the selected tab (the only edge not next to a white panel) looked missing. */
+	border-color: var(--wpbr-field);
+	border-bottom: 3px solid var(--wpbr-electric);
+	color: var(--wpbr-ink);
+	font-weight: 700;
+}
+@media (forced-colors: active) {
+	.wpbr-admin .wpbr-tab[aria-selected="true"] {
+		border-color: CanvasText;
+		border-bottom-color: Highlight;
+	}
+}
+.wpbr-admin .wpbr-tab__dot {
+	color: var(--wpbr-blue-700);
+	font-size: 11px;
+	line-height: 1;
+}
+.wpbr-admin .wpbr-tab__dot[hidden] {
+	display: none;
+}
+/* A standing problem on a tab: a 16px disc with a glyph, never colour alone (the words are screen-reader text). */
+.wpbr-admin .wpbr-tab__badge {
+	align-items: center;
+	border-radius: 50%;
+	color: #fff;
+	display: inline-flex;
+	flex: none;
+	font-size: 11px;
+	font-weight: 700;
+	height: 16px;
+	justify-content: center;
+	line-height: 1;
+	position: relative; /* So its screen-reader words are clipped with the tab strip instead of widening the page. */
+	width: 16px;
+}
+.wpbr-admin .wpbr-tab__badge--error {
+	background: var(--wpbr-err);
+}
+.wpbr-admin .wpbr-tab__badge--warning {
+	background: var(--wpbr-warn);
+}
+@media (forced-colors: active) {
+	.wpbr-admin .wpbr-tab__badge {
+		border: 1px solid CanvasText;
+		forced-color-adjust: none;
+	}
+}
+/* More tabs off to the right: a fade, and an arrow, both decorative. */
+.wpbr-admin .wpbr-tabs.wpbr-tabs--more::after {
+	background: linear-gradient(90deg, transparent, #f0f0f1 70%);
+	bottom: 1px;
+	color: var(--wpbr-muted);
+	content: "\203A";
+	font-size: 20px;
+	line-height: 40px;
+	padding-right: 8px;
+	pointer-events: none;
+	position: absolute;
+	right: 0;
+	text-align: right;
+	top: 4px;
+	width: 44px;
+}
+.wpbr-admin .wpbr-tabpanel[hidden] {
+	display: none;
+}
+.wpbr-admin .wpbr-tabpanel:focus {
+	outline: none; /* Focus lands here only after a link into the page; the ring on every control inside still shows. */
+}
+/* No script: every panel, the strip as a plain list of links, the Save bar always. */
+.wpbr-admin.wpbr-settings:not(.wpbr-js) .wpbr-tabpanel[hidden] {
+	display: block;
+}
+.wpbr-admin.wpbr-settings:not(.wpbr-js) .wpbr-savebar[hidden] {
+	display: flex;
+}
+.wpbr-admin.wpbr-settings:not(.wpbr-js) .wpbr-tabs__list {
+	flex-wrap: wrap;
+}
+.wpbr-admin .wpbr-savebar {
+	align-items: center;
+	background: #fff;
+	border: 1px solid var(--wpbr-border);
+	border-radius: var(--wpbr-r-md);
+	bottom: 0;
+	display: flex;
+	gap: 12px;
+	margin-top: 16px;
+	padding: 10px 20px;
+	position: sticky;
+	z-index: 5;
+}
+.wpbr-admin .wpbr-savebar[hidden],
+.wpbr-admin .wpbr-savebar [hidden] {
+	display: none;
+}
+.wpbr-admin .wpbr-savebar__state {
+	color: var(--wpbr-muted);
+	flex: 1;
+	margin: 0;
+}
+.wpbr-admin .wpbr-savebar .button {
+	margin: 0;
+}
+@media (max-width: 782px) {
+	.wpbr-admin .wpbr-tab {
+		min-height: 46px;
+	}
+	.wpbr-admin .wpbr-savebar {
+		align-items: stretch;
+		flex-direction: column-reverse; /* Save first on screen, though Discard comes before it in the page. */
+		padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+	}
+	.wpbr-admin .wpbr-savebar .button {
+		min-height: 44px;
+		width: 100%;
+	}
+	.wpbr-admin .wpbr-savebar__state {
+		flex: none;
+	}
+	.wpbr-admin .wpbr-panel input[type="text"],
+	.wpbr-admin .wpbr-panel textarea {
+		max-width: 100%;
+	}
+}
+
+/* The controls on the settings tabs were written with fixed pixel widths. Beside a label column on a narrow desktop window (783 to 960px,
+   where WordPress has folded its menu) they are wider than the cell, so the cell is fixed to what is left and they stop at its edge. */
+.wpbr-admin .wpbr-tabpanel .form-table {
+	table-layout: fixed;
+	width: 100%;
+}
+.wpbr-admin .wpbr-tabpanel .form-table td {
+	overflow-wrap: anywhere;
+}
+.wpbr-admin .wpbr-tabpanel .form-table input[type="text"],
+.wpbr-admin .wpbr-tabpanel .form-table textarea {
+	box-sizing: border-box;
+	max-width: 100%;
+}
+@media (max-width: 782px) {
+	.wpbr-admin .wpbr-tabpanel .form-table {
+		table-layout: auto; /* Stacked: label above its field. */
+	}
+}
+
+/* ---- settings: tags and disclosures -------------------------------------------------------------------------------------------- */
+/* "Acts immediately": the header of a panel whose buttons post their own form and are not covered by the Save bar. */
+.wpbr-admin .wpbr-tag-immediate {
+	background: var(--wpbr-off-bg);
+	border: 1px solid var(--wpbr-off-bd);
+	border-radius: var(--wpbr-r-pill);
+	color: var(--wpbr-off-fg);
+	display: inline-block;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 22px;
+	padding: 0 10px;
+	vertical-align: middle;
+}
+.wpbr-admin .wpbr-panel > h2:has(.wpbr-tag-immediate) {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 12px;
+	justify-content: space-between;
+}
+/* A disclosure: the native element, a row high enough to hit, the marker the browser draws. */
+.wpbr-admin .wpbr-disclosure {
+	margin: 8px 0 0;
+}
+.wpbr-admin .wpbr-disclosure > summary {
+	line-height: 24px;
+	min-height: 24px;
+}
+.wpbr-admin .wpbr-disclosure[open] > summary {
+	margin-bottom: 4px;
+}
+/* A row with no label: the cell takes the whole width. */
+.wpbr-admin .wpbr-tabpanel .form-table td.wpbr-row-full {
+	padding-left: 0;
+}
+@media (max-width: 782px) {
+	.wpbr-admin .wpbr-disclosure > summary {
+		align-items: center;
+		display: list-item;
+		line-height: 44px;
+		min-height: 44px;
+	}
 }

@@ -18,6 +18,9 @@
 
 if (!defined('ABSPATH')) exit;
 
+// The recorded private location is one of the two things the gate accepts as "outside the document root".
+require_once __DIR__ . '/private-storage.php';
+
 require_once __DIR__ . '/test-seams.php';
 
 /**
@@ -123,7 +126,8 @@ function wpbr_find_attestation($which, $dir_override = null) {
 function wpbr_dir_outside_docroot($which, $dir_override = null) {
     $dir  = ($dir_override !== null && $dir_override !== '') ? (string) $dir_override : wpbr_exposure_dir($which);
     $real = realpath($dir);
-    if ($real === false || !wpbr_dir_is_pinned($which)) return null;
+    $claim = wpbr_storage_claim($which);
+    if ($real === false || $claim === '') return null;
     $real = rtrim(str_replace('\\', '/', $real), '/');
     $key  = sha1(strtolower(untrailingslashit(site_url())) . '|' . $which);
     $proofs = get_option('wpbr_privacy_proofs', array());
@@ -135,14 +139,14 @@ function wpbr_dir_outside_docroot($which, $dir_override = null) {
     if ($root !== false) {
         $outside = !wpbr_path_is_within($root, $real);
         if ($outside) {
-            $proofs[$key] = array('dir' => $real, 'pin' => wpbr_pinned_dir($which), 'at' => time());
+            $proofs[$key] = array('dir' => $real, 'pin' => $claim, 'at' => time());
         } else {
             unset($proofs[$key]);
         }
         update_option('wpbr_privacy_proofs', $proofs, false);
         return $outside;
     }
-    if (isset($proofs[$key]) && $proofs[$key]['dir'] === $real && $proofs[$key]['pin'] === wpbr_pinned_dir($which)) {
+    if (isset($proofs[$key]) && $proofs[$key]['dir'] === $real && $proofs[$key]['pin'] === $claim) {
         return true;
     }
     return null;
@@ -198,7 +202,7 @@ function wpbr_privacy_gate($which, array $options = array()) {
     $attest = wpbr_find_attestation($which, $override);
     $facts  = array(
         'unsupported_storage' => wpbr_dir_is_stream_wrapper($dir),
-        'pinned'              => wpbr_dir_is_pinned($which),
+        'pinned'              => wpbr_storage_claim($which) !== '',
         'outside_docroot'     => (isset($verdict['reason']) && $verdict['reason'] === 'unmappable') ? wpbr_dir_outside_docroot($which, $override) : null,
         'attested'            => $attest !== null,
     );

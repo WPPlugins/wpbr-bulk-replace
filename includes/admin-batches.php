@@ -240,7 +240,9 @@ function wpbr_render_batches_page() {
             . "</span></td>";
 
         echo "<td style=\"font-size:12px;\">";
-        if ($b->created_by) {
+        if (!empty($b->actor) && wpbr_actor_label($b->actor) !== '') {
+            echo "<span title=\"".esc_attr(wpbr_user_title($b->created_by))."\">".esc_html(wpbr_actor_label($b->actor))."</span>";
+        } elseif ($b->created_by) {
             echo "<span title=\"".esc_attr(wpbr_user_title($b->created_by))."\">".esc_html(wpbr_user_label($b->created_by))."</span>";
         } else {
             echo "<span style=\"color:#787c82;\" aria-hidden=\"true\">&mdash;</span><span class=\"screen-reader-text\">" . esc_html__('Unknown', 'wpbr-bulk-replace') . "</span>";
@@ -434,29 +436,14 @@ function wpbr_render_first_run_empty_site() {
 function wpbr_handle_create_batch() {
     check_admin_referer('wpbr_create_batch');
     if (!current_user_can('manage_options')) wp_die(esc_html__('You are not allowed to do that.', 'wpbr-bulk-replace'), '', array('response' => 403));
-    global $wpdb;
     $label = isset($_POST['batch_label']) ? sanitize_text_field(wp_unslash($_POST['batch_label'])) : '';
 
     // A preset from the first-run screen, validated again here: the form is the
     // only thing that carried it, and a form field is the user's to edit.
     $preset_type = isset($_POST['preset_post_type']) ? sanitize_key(wp_unslash($_POST['preset_post_type'])) : '';
     $preset_key  = isset($_POST['preset_meta_key']) ? sanitize_text_field(wp_unslash($_POST['preset_meta_key'])) : '';
-    if ($preset_type === '' || !post_type_exists($preset_type)) {
-        $preset_type = '';
-        $preset_key  = '';
-    }
 
-    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Plugin-owned table with no WordPress API; an insert, so there is no cached read to invalidate.
-    $wpdb->insert(wpbr_table_batches(), array(
-        'label' => $label,
-        'post_type' => $preset_type !== '' ? $preset_type : null,
-        'meta_key_name' => $preset_key !== '' ? $preset_key : null,
-        'status' => 'staged',
-        'source_path' => wpbr_staging_dir(),
-        'created_at' => current_time('mysql'),
-        'created_by' => get_current_user_id(),
-    ));
-    return $wpdb->insert_id;
+    return wpbr_create_batch($label, $preset_type, $preset_key, get_current_user_id());
 }
 
 function wpbr_handle_scan_folder($batch_id) {

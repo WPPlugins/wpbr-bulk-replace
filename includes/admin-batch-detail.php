@@ -216,7 +216,7 @@ function wpbr_render_batch_detail_page() {
         $started = esc_html(sprintf(
         /* translators: %s is a user's display name. */
         __('Started by %s', 'wpbr-bulk-replace'),
-        wpbr_user_label($batch->created_by)
+        (!empty($batch->actor) && wpbr_actor_label($batch->actor) !== '') ? wpbr_actor_label($batch->actor) : wpbr_user_label($batch->created_by)
     ));
         if ($batch->created_at) {
             $started .= " " . esc_html(sprintf(
@@ -1188,6 +1188,16 @@ function wpbr_render_step_review($batch, $batch_id, $items, $candidates) {
     echo ".wpbr-filter-chip.active{background:#2271b1;border-color:#2271b1;color:#fff;}";
     echo ".wpbr-filter-chip.active .wpbr-confidence-dot, .wpbr-filter-chip.active .wpbr-count-dot{box-shadow:0 0 0 2px #fff;}";
     echo "tr[data-conflict='1'] > td{background:#fcf0f1 !important;}";
+    // The conflict notice: room reserved on the right for WordPress's dismiss button (an inline padding used to remove it, so the button sat on the text),
+    // long file names break instead of pushing the page sideways, and the groups stack on a narrow screen.
+    echo ".wpbr-conflict-notice{padding:12px 48px 12px 16px;margin:0 0 16px;position:relative;overflow-wrap:anywhere;}";
+    echo ".wpbr-conflict-notice p{margin:0 0 6px;}";
+    echo ".wpbr-conflict-notice__title{display:block;margin:0 0 4px;}";
+    echo ".wpbr-conflict-notice ul{margin:8px 0 0 18px;list-style:disc;}";
+    echo ".wpbr-conflict-notice li{margin:0 0 6px;min-width:0;}";
+    echo ".wpbr-conflict-notice code{display:inline-block;max-width:100%;overflow-wrap:anywhere;word-break:break-word;white-space:normal;vertical-align:baseline;}";
+    echo ".wpbr-conflict-notice .notice-dismiss{top:4px;right:4px;}";
+    echo "@media screen and (max-width: 782px){.wpbr-conflict-notice{padding:12px 52px 12px 12px;}.wpbr-conflict-notice .notice-dismiss{top:2px;right:2px;}}";
     echo "tr.wpbr-conflict-lit > td{background:#fde2e4 !important;box-shadow:inset 0 0 0 2px #d63638;}";
     echo "@keyframes wpbrFlash{0%,100%{background:#fde2e4;}50%{background:#f7a8ad;}}";
     echo "tr.wpbr-conflict-flash > td{animation:wpbrFlash .45s ease-in-out 3;}";
@@ -1224,9 +1234,11 @@ function wpbr_render_step_review($batch, $batch_id, $items, $candidates) {
     }
 
     if ($collisions['blocking']) {
-        echo "<div class=\"notice notice-warning\" style=\"padding:12px 16px;margin:0 0 16px;\">";
+        // wpbr-persist: this notice stays until a person closes it (the page's notice script otherwise fades warnings after ten seconds). Closing it
+        // never hides the conflicts themselves: every conflicting row keeps its marker and the Conflicts filter below.
+        echo "<div class=\"notice notice-warning wpbr-conflict-notice wpbr-persist\" role=\"region\" aria-label=\"" . esc_attr__('Conflicts', 'wpbr-bulk-replace') . "\">";
         $blocking_count = count($collisions['blocking']);
-        echo "<p style=\"margin:0;\"><strong>" . esc_html(sprintf(
+        echo "<p><strong class=\"wpbr-conflict-notice__title\">" . esc_html(sprintf(
             /* translators: %s is a number of conflicts. */
             _n('%s conflict needs resolving.', '%s conflicts need resolving.', $blocking_count, 'wpbr-bulk-replace'),
             number_format_i18n($blocking_count)
@@ -1239,7 +1251,7 @@ function wpbr_render_step_review($batch, $batch_id, $items, $candidates) {
         )) . " ";
         wpbr_help_link_echo('error.collision-detected', __('Why this blocks the run', 'wpbr-bulk-replace'));
         echo "</p>";
-        echo "<ul style=\"margin:8px 0 0 18px;list-style:disc;\">";
+        echo "<ul>";
         foreach ($collisions['blocking'] as $c) {
             echo "<li>".esc_html($c['label'])."<br>";
             foreach ($c['items'] as $index => $cn) {
@@ -2328,7 +2340,9 @@ function wpbr_resolve_destination($item, $batch) {
             if ($resolved) {
                 return array(
                     'path' => $resolved,
-                    'mode' => file_exists($resolved) ? 'overwrite' : 'repair',
+                    // A host-managed reference is not stat-ed here: this runs for every row of a batch on every chunk, and a stat on a
+                    // stream wrapper is a network call. The engine looks properly, once, when the row is processed.
+                    'mode' => (wpbr_ref_is_stream_uri($resolved) || file_exists($resolved)) ? 'overwrite' : 'repair',
                 );
             }
         }
@@ -3514,11 +3528,7 @@ function wpbr_handle_run_matching($batch_id) {
         return;
     }
 
-    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; a write, and nothing here is cached, so there is nothing to invalidate.
-    $wpdb->update(wpbr_table_batches(), array(
-        'post_type' => $post_type,
-        'meta_key_name' => wpbr_join_meta_keys($meta_keys),
-    ), array('id' => $batch_id));
+    wpbr_set_batch_matching_config($batch_id, $post_type, $meta_keys);
 
     wpbr_run_matching_core($batch_id, $post_type, $meta_keys);
 }
@@ -3534,122 +3544,11 @@ function wpbr_rerun_matching_from_batch($batch_id) {
 }
 
 function wpbr_run_matching_core($batch_id, $post_type, $meta_keys) {
-    global $wpdb;
-    $items_table = wpbr_table_items();
-    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; this read decides what the next write does, so it is never cached (docs/PLUGIN-CHECK.md).
-    $items = $wpdb->get_results($wpdb->prepare(
-        "SELECT * FROM {$wpdb->prefix}wpbr_batch_items WHERE batch_id = %d AND status IN ('staged','matched','needs_review')",
-        $batch_id
-    ));
-    $candidates = wpbr_get_post_candidates($post_type, $meta_keys);
-
-    $threshold = wpbr_confidence_threshold();
-    $matched_count = 0;
-    $review_count = 0;
-    $learned_count = 0;
-    $protected_count = 0;
-    foreach ($items as $item) {
-        /**
-         * A previously confirmed match for this filename, if anything knows one.
-         *
-         * Free never does: remembering corrections is Pro's layer. The
-         * seam stays here because the behaviour around it is Free's - a
-         * remembered decision must not be overwritten by a fresh score, and
-         * that rule belongs with the matching run rather than with the add-on.
-         *
-         * @since 1.0.0
-         * @param object|null $remembered  Row-like object with matched_post_id, or null.
-         * @param string      $filename    The staged filename being matched.
-         * @param string      $post_type   The post type being matched against.
-         */
-        $remembered = apply_filters('wpbr_remembered_match', null, $item->staged_filename, $post_type);
-
-        // A row somebody set by hand, and Free's own record that they did:
-        // every path that confirms or corrects a match clears the confidence
-        // score, so a row holding a match with no score was decided by a
-        // person rather than by the scorer. The promise that re-running is
-        // safe is made in four places, readme.txt included, and it has to hold
-        // with nothing installed but this plugin - which is why it is read off
-        // the row here rather than off anything remembering the decision.
-        // AN EXACT MATCH IS ALSO SCORELESS, so "no score" stopped being enough
-        // to mean "a person did this". Without the kind check every identifier
-        // match would be counted as protected and skipped on the next run,
-        // and the "N protected" line would be telling the reader something
-        // untrue about their own decisions.
-        $hand_set = $item->matched_post_id
-            && null === $item->confidence_score
-            && !in_array(isset($item->match_kind) ? $item->match_kind : '',
-                array(WPBR_MATCH_EXACT, WPBR_MATCH_REMEMBERED), true);
-
-        if ($hand_set || ($remembered && $item->matched_post_id && intval($item->matched_post_id) === intval($remembered->matched_post_id))) {
-            $protected_count++;
-            continue;
-        }
-
-        $match = wpbr_match_file($item->staged_filename, $candidates, $post_type);
-        $from_memory = false;
-
-        $decision = wpbr_match_row_update($match);
-
-        if (!$decision['settled']) {
-            $learned = $remembered;
-            if ($learned) {
-                $old_filename = '';
-                $learned_live = wpbr_reference_current(
-                    wpbr_reference_context($meta_keys), $learned->matched_post_id
-                );
-                if ($learned_live['found']) {
-                    $old_filename = basename(wp_parse_url($learned_live['value'], PHP_URL_PATH));
-                }
-                $match = array(
-                    'post_id' => $learned->matched_post_id,
-                    'post_title' => wpbr_clean_title(get_the_title($learned->matched_post_id)),
-                    'score' => null,
-                    'rename_to' => $old_filename ? $old_filename : null,
-                    'kind' => WPBR_MATCH_REMEMBERED,
-                    'identifier' => '',
-                    'rival_ids' => array(),
-                );
-                $from_memory = true;
-                $learned_count++;
-            }
-        }
-
-        if ($from_memory) {
-            $status = 'matched';
-            $update = array(
-                'matched_post_id' => $match['post_id'],
-                'matched_post_title' => $match['post_title'],
-                'confidence_score' => null,
-                'match_kind' => WPBR_MATCH_REMEMBERED,
-                'rename_to' => $match['rename_to'],
-            );
-        } else {
-            $status = $decision['settled'] ? 'matched' : 'needs_review';
-            $update = $decision['update'];
-        }
-        if ($status === 'matched' && !$from_memory) $matched_count++;
-        elseif (!$from_memory) $review_count++;
-
-        $update['status'] = $status;
-        if ($from_memory) {
-            $update['notes'] = trim(($item->notes ? $item->notes.' | ' : '').__('Matched from a previous manual decision (learned mapping)', 'wpbr-bulk-replace'));
-        } elseif (isset($match['kind']) && $match['kind'] === WPBR_MATCH_AMBIGUOUS) {
-            $update['notes'] = trim(($item->notes ? $item->notes.' | ' : '').wpbr_ambiguous_match_note($match));
-        }
-
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; a write, and nothing here is cached, so there is nothing to invalidate.
-        $wpdb->update($items_table, $update, array('id' => $item->id));
-    }
-
-    wpbr_log($batch_id, null, null, 'run_matching', 'info', sprintf(
-        /* translators: 1: number matched, 2: number needing review, 3: number matched from remembered decisions, 4: number left untouched. */
-        __('%1$s matched, %2$s need review, %3$s from memory, %4$s protected', 'wpbr-bulk-replace'),
-        number_format_i18n($matched_count),
-        number_format_i18n($review_count),
-        number_format_i18n($learned_count),
-        number_format_i18n($protected_count)
-    ));
+    $counts = wpbr_match_batch_items($batch_id, $post_type, $meta_keys);
+    $matched_count = $counts['matched'];
+    $review_count = $counts['review'];
+    $learned_count = $counts['learned'];
+    $protected_count = $counts['protected'];
 
     $msg = sprintf(
         /* translators: 1: number of files matched above the confidence threshold, 2: number needing review. */
@@ -4529,87 +4428,22 @@ function wpbr_handle_save_review($batch_id) {
 
     foreach ($post_ids as $item_id => $post_id) {
         $item_id = intval($item_id);
-        // A file waiting for attention is not edited from the review form: not its match, its name, its notes or its status.
-        if (isset($current_status[$item_id]) && $current_status[$item_id] === 'needs_attention') continue;
-        $post_id = $post_id !== '' ? intval($post_id) : null;
-        $post_title = $post_id ? wpbr_clean_title(get_the_title($post_id)) : null;
-
-        $rename_to = sanitize_file_name(isset($renames[$item_id]) ? (string) $renames[$item_id] : '');
-        if ($apply_template && $template && $post_id && isset($staged_filenames[$item_id])) {
-            $original = $staged_filenames[$item_id];
-            $ext = strtolower(pathinfo($original, PATHINFO_EXTENSION));
-            $rename_to = wpbr_apply_rename_template($template, $post_id, $original, $ext);
-        }
-
-        $manual_pick = isset($manual_picks[$item_id]);
-        // array_key_exists(), not isset(): a row matching found nothing for has a
-        // NULL matched_post_id, and isset() reports NULL as absent. Under isset()
-        // the single most common correction - a reviewer placing a file the
-        // matcher could not place - counted as no change at all, so it never
-        // cleared the score and never announced itself. That was invisible while
-        // nothing listened; wpbr_match_confirmed is built on this flag now.
-        $changed = (array_key_exists($item_id, $prior) && intval($prior[$item_id]) !== intval($post_id)) || $manual_pick;
-
-        $row_update = array(
-            'matched_post_id' => $post_id,
-            'matched_post_title' => $post_title,
-            'status' => wpbr_review_status(
-                isset($statuses[$item_id]) ? $statuses[$item_id] : 'needs_review',
-                isset($current_status[$item_id]) ? $current_status[$item_id] : null
+        if (!isset($current_status[$item_id])) continue; // Not a row of this batch: nothing to save.
+        wpbr_set_row_match($batch_id, $item_id, $post_id, array(
+            'status'          => isset($statuses[$item_id]) ? $statuses[$item_id] : null,
+            'rename_to'       => isset($renames[$item_id]) ? (string) $renames[$item_id] : '',
+            'rename_template' => $apply_template ? $template : '',
+            'notes'           => isset($notes[$item_id]) ? $notes[$item_id] : '',
+            'manual_pick'     => isset($manual_picks[$item_id]),
+        ), array(
+            'row'   => (object) array(
+                'id'              => $item_id,
+                'staged_filename' => $staged_filenames[$item_id],
+                'matched_post_id' => $prior[$item_id],
+                'status'          => $current_status[$item_id],
             ),
-            'rename_to' => $rename_to,
-            'notes' => isset($notes[$item_id]) ? $notes[$item_id] : '',
-        );
-        if ($changed) {
-            // BOTH COLUMNS, AND THE SECOND ONE IS NOT COSMETIC. A row that had
-            // been matched by identifier and is then reassigned by a person
-            // would otherwise keep `match_kind = exact`: the screen would call
-            // somebody's own decision an exact identifier, and - worse - the
-            // re-match loop excludes `exact` from its hand-set protection, so
-            // the next run would overwrite the decision it was meant to keep.
-            $row_update['confidence_score'] = null;
-            $row_update['match_kind'] = WPBR_MATCH_MANUAL;
-        }
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; a write, and nothing here is cached, so there is nothing to invalidate.
-        $wpdb->update($items_table, $row_update, array('id' => $item_id, 'batch_id' => $batch_id));
-        if ($changed && $post_id && $batch_row && $batch_row->post_type && isset($staged_filenames[$item_id])) {
-            /**
-             * Fires when somebody confirms a match by hand.
-             *
-             * Free does nothing with this. It is the one event the intelligence
-             * layer is built on, so Free announces it and Pro decides whether
-             * it is worth remembering.
-             *
-             * @since 1.0.0
-             * @param string $filename  The staged filename.
-             * @param int    $post_id   The post it was matched to.
-             * @param string $post_type The post type.
-             */
-            do_action('wpbr_match_confirmed', $staged_filenames[$item_id], $post_id, $batch_row->post_type);
-        } elseif ($changed && !$post_id && $batch_row && $batch_row->post_type && isset($staged_filenames[$item_id])) {
-            /**
-             * Fires when somebody clears a match by hand.
-             *
-             * THE OTHER HALF OF wpbr_match_confirmed, and it was missing. The
-             * announcement above is guarded on $post_id, so a reviewer removing
-             * a match made $changed true and $post_id falsy and nothing fired.
-             *
-             * With no add-on that is invisible - Free just has no match. With an
-             * add-on that remembers decisions it is worse than invisible: the
-             * next matching run asks wpbr_remembered_match, gets back the
-             * decision the reviewer just deleted, and puts the file straight
-             * back on the post they rejected. There is no fix on the add-on's
-             * side, because this is the only place that knows it happened.
-             *
-             * Found by building a real add-on against this contract; the fake
-             * one in the test suite never cleared a match.
-             *
-             * @since 1.0.0
-             * @param string $filename  The staged filename.
-             * @param string $post_type The post type.
-             */
-            do_action('wpbr_match_cleared', $staged_filenames[$item_id], $batch_row->post_type);
-        }
+            'batch' => $batch_row,
+        ));
     }
 
     if ($apply_template && $template) {

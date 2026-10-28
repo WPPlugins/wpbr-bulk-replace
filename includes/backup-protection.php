@@ -105,6 +105,16 @@ function wpbr_backup_is_protected($backup_path) {
 }
 
 /**
+ * Release the marker beside a backup once what it protected is settled (a restore proved, or a write committed).
+ */
+function wpbr_release_backup_protection($backup_path) {
+    $sidecar = wpbr_protection_sidecar_path($backup_path);
+    if (is_file($sidecar)) {
+        @unlink($sidecar); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Releasing the marker after the thing it protected is settled.
+    }
+}
+
+/**
  * The only code that removes a backup.
  *
  * @return array{deleted:bool,reason:string} reason: deleted | protected | outside_folder | missing | failed
@@ -117,13 +127,47 @@ function wpbr_delete_backup($backup_path) {
     if (wpbr_backup_is_protected($backup_path)) {
         return array('deleted' => false, 'reason' => 'protected');
     }
-    if (!wpbr_path_is_within(wpbr_backups_dir(), $backup_path)) {
+    if (!wpbr_path_in_storage_roots($backup_path)) {
         return array('deleted' => false, 'reason' => 'outside_folder');
     }
     wp_delete_file(realpath($backup_path));
-    return file_exists($backup_path)
-        ? array('deleted' => false, 'reason' => 'failed')
-        : array('deleted' => true, 'reason' => 'deleted');
+    if (file_exists($backup_path)) {
+        return array('deleted' => false, 'reason' => 'failed');
+    }
+    /**
+     * A backup was deleted through the gateway (it was not protected, and it was inside the backups folder).
+     *
+     * For an extension that keeps a second copy elsewhere. Told after the fact; nothing it returns is read.
+     *
+     * @param string $backup_path Absolute path that no longer exists.
+     */
+    do_action('wpbr_backup_deleted', $backup_path);
+    return array('deleted' => true, 'reason' => 'deleted');
+}
+
+/**
+ * Is the backup for this row on disk, bringing it back first if an extension can?
+ *
+ * The filter lets an extension that keeps a second copy elsewhere put the verified bytes back at EXACTLY the recorded
+ * `backup_path`. That is all it may do. This function trusts nothing it says: it only asks whether the file is there, and
+ * everything the engine already checks about a backup (inside the backups folder, hash equal to `original_sha256`) is
+ * checked afterwards, so an extension that returns true and puts the wrong bytes there changes nothing.
+ *
+ * A subscription is not asked about here and must not be: restoring an original never depends on one.
+ *
+ * @param object $item The row (`backup_path`, `original_sha256`).
+ * @return bool
+ */
+function wpbr_backup_available($item) {
+    $path = (string) (isset($item->backup_path) ? $item->backup_path : '');
+    if ($path === '') return false;
+    if (file_exists($path)) return true;
+    // Where a backup may live: the recorded backup locations when the engine tracks them (a private location), else the backups folder.
+    $inside = function_exists('wpbr_path_in_storage_roots') ? wpbr_path_in_storage_roots($path) : wpbr_path_is_within(wpbr_backups_dir(), $path);
+    if (!$inside) return false;
+    apply_filters('wpbr_restore_missing_backup', false, $item);
+    clearstatcache(true, $path);
+    return file_exists($path);
 }
 
 /**
@@ -148,12 +192,28 @@ function wpbr_protected_backups_in($dir) {
  *
  * @return array<string,object> normalised backup path => the row (id, batch_id, backup_path, original_sha256)
  */
+/**
+ * The rows whose backup uninstall must keep: those waiting for attention, and - when the schema has the intent columns - those
+ * whose write was recorded as intended and never concluded, because the backup is then the only proof of the original.
+ * A site still on 2.9, or part-way through the migration, has no such column and does not ask for one.
+ *
+ * @return object[] id, batch_id, backup_path, original_sha256
+ */
+function wpbr_held_backup_rows() {
+    global $wpdb;
+    if (function_exists('wpbr_intent_available') && wpbr_intent_available()) {
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; read once, before the tables are dropped, and it decides what uninstall may delete.
+        return (array) $wpdb->get_results($wpdb->prepare("SELECT id, batch_id, backup_path, original_sha256 FROM {$wpdb->prefix}wpbr_batch_items WHERE (status = %s OR intent_state = %s) AND backup_path IS NOT NULL AND backup_path != ''", 'needs_attention', 'pending'));
+    }
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; the same read for a site without the intent columns, so it is never cached.
+    return (array) $wpdb->get_results($wpdb->prepare("SELECT id, batch_id, backup_path, original_sha256 FROM {$wpdb->prefix}wpbr_batch_items WHERE status = %s AND backup_path IS NOT NULL AND backup_path != ''", 'needs_attention'));
+}
+
 function wpbr_db_held_backups() {
     global $wpdb;
     $held = array();
     if (!isset($wpdb)) return $held;
-    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; read once, before the tables are dropped, and it decides what uninstall may delete.
-    $rows = $wpdb->get_results($wpdb->prepare("SELECT id, batch_id, backup_path, original_sha256 FROM {$wpdb->prefix}wpbr_batch_items WHERE status = %s AND backup_path IS NOT NULL AND backup_path != ''", 'needs_attention'));
+    $rows = wpbr_held_backup_rows();
     foreach ((array) $rows as $row) {
         if (!is_file($row->backup_path)) continue;
         $held[wpbr_normalise_path($row->backup_path)] = $row;
@@ -180,8 +240,7 @@ function wpbr_normalise_path($path) {
 function wpbr_ensure_protection_markers() {
     global $wpdb;
     if (!isset($wpdb)) return 0;
-    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; read once, before the tables are dropped.
-    $rows = $wpdb->get_results($wpdb->prepare("SELECT id, batch_id, backup_path, original_sha256 FROM {$wpdb->prefix}wpbr_batch_items WHERE status = %s AND backup_path IS NOT NULL AND backup_path != ''", 'needs_attention'));
+    $rows = wpbr_held_backup_rows();
     $added = 0;
     foreach ((array) $rows as $row) {
         if (!is_file($row->backup_path) || is_file(wpbr_protection_sidecar_path($row->backup_path))) continue;
