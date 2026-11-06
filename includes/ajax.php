@@ -562,7 +562,9 @@ function wpbr_rollback_chunk($batch_id, $ids) {
             wpbr_record_outcome($item->id, 'skipped_needs_attention');
             continue;
         }
-        if (!in_array($item->status, array('replaced', 'verified'), true)) {
+        // cleaned_up belongs here too: deleting the backups sets it, and a file this plugin created needs no backup to be undone (its attachment is
+        // removed instead). An overwritten file whose backup is gone still fails below, on the backup check, with a message that says so.
+        if (!in_array($item->status, array('replaced', 'verified', 'cleaned_up'), true)) {
             $log[] = wpbr_run_log_line($item->staged_filename, __('skipped, not in a replaced state', 'wpbr-bulk-replace'));
             $outcomes[] = wpbr_outcome_entry($item, 'skipped_not_replaced');
             wpbr_record_outcome($item->id, 'skipped_not_replaced');
@@ -1844,7 +1846,7 @@ function wpbr_process_one_item($item, $batch, $all_items = array(), $shared_path
     // If a different filename was asked for, write the file under the new name
     // and repoint the post at it, rather than overwriting in place. The old
     // file is left where it is so existing links to it keep resolving.
-    $desired = $item->rename_to ? sanitize_file_name($item->rename_to) : '';
+    $desired = $item->rename_to ? wpbr_clean_rename($item->rename_to) : '';   // the one cleaning every stored rename goes through before it is a file name
     if ($desired && $desired !== basename($live_path)) {
         $target_dir = dirname($live_path);
         $unique = wp_unique_filename($target_dir, $desired);
@@ -2057,10 +2059,10 @@ function wpbr_process_first_time_attach($item, $batch, $unshare = false) {
             wpbr_default_rename_template(), $item->matched_post_id, $item->staged_filename, $ext
         );
     } else {
-        $desired_filename = sanitize_file_name($item->rename_to);
+        $desired_filename = wpbr_clean_rename($item->rename_to);
     }
     if (!$desired_filename) {
-        $desired_filename = sanitize_file_name($item->staged_filename);
+        $desired_filename = wpbr_clean_rename($item->staged_filename);
     }
 
     $upload_dir = wp_upload_dir();
@@ -2379,4 +2381,132 @@ function wpbr_diagnosis_report($item) {
     }
 
     return $out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Review saving, in small groups. The Review screen sends only the rows a person changed (assets/wpbr-review-save.js), a few dozen at a
+// time, so a large batch never meets PHP's max_input_vars. The write is wpbr_review_save_rows() -> wpbr_set_row_match(), the same service
+// the form handler uses. A row that is not in the request is untouched. Every handler checks the capability and the nonce itself, first.
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+/**
+ * The checks every Review save endpoint makes after the capability and the nonce: that the page was drawn by this plugin version, and that the
+ * batch exists. Sends the error and stops when one fails.
+ *
+ * @param string $client_version What the page says it was drawn by.
+ * @param int    $batch_id       The batch the page is about.
+ * @return int The batch id.
+ */
+function wpbr_review_ajax_batch($client_version, $batch_id) {
+    if ($client_version !== WPBR_VERSION) {
+        // A page opened before an update, or a cached script: say so, and let the person reload. Nothing is saved from a page that old.
+        wp_send_json_error(array('code' => 'stale_page', 'message' => __('This page was opened before the plugin was updated. Reload the page, then make your changes again.', 'wpbr-bulk-replace')), 409);
+    }
+    if ($batch_id < 1 || !wpbr_get_batch($batch_id)) {
+        wp_send_json_error(array('code' => 'no_batch', 'message' => __('That batch does not exist.', 'wpbr-bulk-replace')), 404);
+    }
+    return $batch_id;
+}
+
+add_action('wp_ajax_wpbr_save_review_chunk', 'wpbr_ajax_save_review_chunk');
+function wpbr_ajax_save_review_chunk() {
+    if (!current_user_can('manage_options')) {
+        wp_send_json_error(array('code' => 'forbidden', 'message' => __('You are not allowed to do that.', 'wpbr-bulk-replace')), 403);
+    }
+    check_ajax_referer('wpbr_review_save', 'nonce');
+    $batch_id = wpbr_review_ajax_batch(
+        isset($_POST['client_version']) ? sanitize_text_field(wp_unslash($_POST['client_version'])) : '',
+        isset($_POST['batch_id']) ? intval($_POST['batch_id']) : 0
+    );
+    $chunk_id = isset($_POST['chunk_id']) ? sanitize_text_field(wp_unslash($_POST['chunk_id'])) : '';
+    if (!preg_match('/^[A-Za-z0-9_-]{8,64}$/', $chunk_id)) {
+        wp_send_json_error(array('code' => 'malformed', 'message' => __('The request was not complete.', 'wpbr-bulk-replace')), 400);
+    }
+    // A request sent twice (a lost answer, a double click, a retry) gets the answer it got the first time and writes nothing again.
+    $key = 'wpbr_rvchunk_' . md5($batch_id . '|' . get_current_user_id() . '|' . $chunk_id);
+    $seen = get_transient($key);
+    if (is_array($seen)) {
+        $seen['replayed'] = true;
+        wp_send_json_success($seen);
+    }
+    // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- A JSON document: decoded here, and every field of every row is validated and sanitized in wpbr_review_save_rows() before it is used.
+    $decoded = isset($_POST['payload']) ? json_decode(wp_unslash($_POST['payload']), true) : null;
+    if (!is_array($decoded) || !isset($decoded['rows']) || !is_array($decoded['rows'])) {
+        wp_send_json_error(array('code' => 'malformed', 'message' => __('The request was not complete.', 'wpbr-bulk-replace')), 400);
+    }
+    $res = wpbr_review_save_rows($batch_id, array_values($decoded['rows']));
+    if (is_wp_error($res)) {
+        wp_send_json_error(array('code' => str_replace('wpbr_review_', '', $res->get_error_code()), 'message' => $res->get_error_message()), 400);
+    }
+    $run_id = isset($_POST['run_id']) ? sanitize_text_field(wp_unslash($_POST['run_id'])) : '';
+    if (preg_match('/^[A-Za-z0-9_-]{8,64}$/', $run_id)) {
+        wpbr_review_log_save($batch_id, $run_id, $res['counts']);
+    }
+    $res['replayed'] = false;
+    set_transient($key, $res, 15 * MINUTE_IN_SECONDS);
+    wp_send_json_success($res);
+}
+
+add_action('wp_ajax_wpbr_review_apply_template', 'wpbr_ajax_review_apply_template');
+function wpbr_ajax_review_apply_template() {
+    global $wpdb;
+    if (!current_user_can('manage_options')) {
+        wp_send_json_error(array('code' => 'forbidden', 'message' => __('You are not allowed to do that.', 'wpbr-bulk-replace')), 403);
+    }
+    check_ajax_referer('wpbr_review_save', 'nonce');
+    $batch_id = wpbr_review_ajax_batch(
+        isset($_POST['client_version']) ? sanitize_text_field(wp_unslash($_POST['client_version'])) : '',
+        isset($_POST['batch_id']) ? intval($_POST['batch_id']) : 0
+    );
+    $template = isset($_POST['template']) ? trim(sanitize_text_field(wp_unslash($_POST['template']))) : '';
+    if ($template === '' || strlen($template) > 255) {
+        wp_send_json_error(array('code' => 'bad_template', 'message' => __('Enter a rename template first.', 'wpbr-bulk-replace')), 400);
+    }
+    $after = isset($_POST['after']) ? max(0, intval($_POST['after'])) : 0;
+    $page  = 200;
+    $batch = wpbr_get_batch($batch_id);
+    // The rows the form always applied it to: every matched row of the batch that is not waiting for attention (and not folded into a combined file).
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; this read decides what the next write does, so it is never cached (docs/PLUGIN-CHECK.md).
+    $rows = $wpdb->get_results($wpdb->prepare(
+        "SELECT id, staged_filename, matched_post_id, status, rename_to, notes FROM {$wpdb->prefix}wpbr_batch_items WHERE batch_id = %d AND id > %d AND status NOT IN ('combined','needs_attention') AND matched_post_id IS NOT NULL AND matched_post_id <> 0 ORDER BY id ASC LIMIT %d",
+        $batch_id, $after, $page + 1
+    ));
+    $done = count($rows) <= $page;
+    $rows = array_slice($rows, 0, $page);
+    $applied = 0;
+    $last = $after;
+    foreach ($rows as $row) {
+        $last = (int) $row->id;
+        $r = wpbr_set_row_match($batch_id, (int) $row->id, $row->matched_post_id, array(
+            'status'          => $row->status,
+            'rename_to'       => (string) $row->rename_to,
+            'rename_template' => $template,
+            'notes'           => (string) $row->notes,
+            'manual_pick'     => false,
+        ), array('row' => $row, 'batch' => $batch));
+        if ($r !== false) $applied++;
+    }
+    wp_send_json_success(array('applied' => $applied, 'next_after' => $last, 'done' => $done));
+}
+
+add_action('wp_ajax_wpbr_review_rematch', 'wpbr_ajax_review_rematch');
+function wpbr_ajax_review_rematch() {
+    if (!current_user_can('manage_options')) {
+        wp_send_json_error(array('code' => 'forbidden', 'message' => __('You are not allowed to do that.', 'wpbr-bulk-replace')), 403);
+    }
+    check_ajax_referer('wpbr_review_save', 'nonce');
+    $batch_id = wpbr_review_ajax_batch(
+        isset($_POST['client_version']) ? sanitize_text_field(wp_unslash($_POST['client_version'])) : '',
+        isset($_POST['batch_id']) ? intval($_POST['batch_id']) : 0
+    );
+    // The same rule as the form: a re-match is asked about in the page, and only the dialog's Confirm sends this word. It is checked here as well.
+    $confirmed = isset($_POST['confirmed']) && sanitize_key(wp_unslash($_POST['confirmed'])) === 'rerun_matching';
+    if (!$confirmed) {
+        wp_send_json_error(array('code' => 'not_confirmed', 'message' => __('Matching was not re-run. Re-running needs your confirmation. Reload the page and try again.', 'wpbr-bulk-replace')), 400);
+    }
+    $r = wpbr_rerun_matching_result($batch_id);
+    if ($r['ok']) {
+        wp_send_json_success(array('message' => $r['message']));
+    }
+    wp_send_json_error(array('code' => 'rematch_failed', 'message' => $r['message']), 400);
 }

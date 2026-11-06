@@ -42,7 +42,7 @@ define('WPBR_PLUGIN_URL', plugin_dir_url(WPBRDIR_PLUGIN_FILE));
  * at runtime means `get_plugin_data()`, which is admin-only and reads the file
  * on every load. `tests/PackagingTest.php` asserts the two agree.
  */
-define('WPBR_VERSION', '1.3.0');
+define('WPBR_VERSION', '1.4.0');
 
 define('WPBR_DB_VERSION', '3.1');
 // Bump to re-run directory hardening on every existing install.
@@ -500,6 +500,23 @@ function wpbr_admin_menu() {
         __('Bulk Replace', 'wpbr-bulk-replace'),
         'manage_options', 'wpbr-batches', 'wpbr_render_batches_page', 'dashicons-media-document', 58
     );
+
+    /**
+     * The first place in the Bulk Replace menu, above Batches.
+     *
+     * A separately licensed add-on that is the main thing a person opens (it is the landing page, not a tool) registers its entry here with
+     * add_submenu_page('wpbr-batches', ...) and nothing else: submenu entries are listed in registration order, and WordPress points the top-level
+     * "Bulk Replace" link at the first one, so the add-on becomes the landing page for the people who have it and nobody else sees a difference.
+     * Registering only when the add-on is licensed AND active is the add-on's job; with no listener the menu below starts at Batches, as before.
+     * Batches stays reachable at its own address (page=wpbr-batches).
+     */
+    do_action('wpbr_admin_menu_primary');
+    // WordPress lists the parent itself ("Bulk Replace", the same address as Batches) first when something else registers first. Batches has its
+    // own entry below, so drop that implicit one; the top-level link then follows the add-on's entry.
+    global $submenu;
+    if (!empty($submenu['wpbr-batches']) && isset(reset($submenu['wpbr-batches'])[2]) && reset($submenu['wpbr-batches'])[2] === 'wpbr-batches') {
+        array_shift($submenu['wpbr-batches']);
+    }
 
     $batches_hook   = add_submenu_page('wpbr-batches', __('Batches', 'wpbr-bulk-replace'), __('Batches', 'wpbr-bulk-replace'), 'manage_options', 'wpbr-batches', 'wpbr_render_batches_page');
     $new_batch_hook = add_submenu_page('wpbr-batches', __('Add New Batch', 'wpbr-bulk-replace'), __('Add New Batch', 'wpbr-bulk-replace'), 'manage_options', 'wpbr-new-batch', 'wpbr_render_new_batch_page');

@@ -51,6 +51,7 @@ function wpbr_render_help_page() {
     echo "<li>" . wp_kses_post(__('<strong>Filter</strong> by confidence, by status, or by conflicts. The two filter rows combine: picking Medium and Needs Review shows only rows that are both.', 'wpbr-bulk-replace')) . "</li>";
     echo "<li>" . wp_kses_post(__('<strong>Custom Filter</strong> narrows by the matched post&rsquo;s own fields &mdash; tick a field, pick a value, and you can review just one category, or one supplier, or one region, on a single screen.', 'wpbr-bulk-replace')) . "</li>";
     echo "<li>" . wp_kses_post(__('<strong>Bulk Rename</strong> applies a filename template across every matched row. Tags: <code>{title}</code>, <code>{id}</code>, <code>{original}</code>, <code>{ext}</code>, <code>{date}</code>, <code>{date:Ymd}</code>, <code>{date:Y}</code>, <code>{meta:field_name}</code>.', 'wpbr-bulk-replace')) . "</li>";
+    echo "<li>" . wp_kses_post(__('<strong>Save Changes</strong> saves only the rows you changed, a few dozen at a time, so a batch of any size saves without changing a server setting. Progress shows beside the button. If the connection drops part-way, what was saved stays saved, your other edits stay on the page, and <em>Retry</em> sends only the rest. Refresh Matching and Bulk Rename save your changes first.', 'wpbr-bulk-replace')) . "</li>";
     echo "<li>" . wp_kses_post(__('<strong>Select rows</strong> to reveal bulk actions: Skip for Now, Confirm New Attachments, Delete, and Combine Files.', 'wpbr-bulk-replace')) . "</li>";
     echo "<li>" . wp_kses_post(__('<strong>Combine Files</strong> merges two or more PDFs into one. Page order matters, so it opens a list first: reorder the files with the arrow buttons or by dragging, until they are in the order you want &mdash; top of the list is the first page. The originals stay in the batch marked as combined, and the final order is recorded in the merged row&rsquo;s notes. It is off until you switch it on in Settings, where you can also see which merge methods your server has &mdash; that decides whether the merged file keeps its selectable text, so it is worth a look before you rely on it.', 'wpbr-bulk-replace')) . "</li>";
     echo "</ul>";
@@ -87,9 +88,10 @@ function wpbr_render_help_page() {
     echo "<li>" . wp_kses_post(__('<strong>Backup &amp; Replace</strong> &mdash; rows not yet processed.', 'wpbr-bulk-replace')) . "</li>";
     echo "<li>" . wp_kses_post(__('<strong>Roll Back</strong> &mdash; processed rows that still have a backup.', 'wpbr-bulk-replace')) . "</li>";
     echo "<li>" . wp_kses_post(__('<strong>Mark Verified</strong> &mdash; processed rows not already verified.', 'wpbr-bulk-replace')) . "</li>";
-    echo "<li>" . wp_kses_post(__('<strong>Delete Backups</strong> &mdash; rows already marked verified.', 'wpbr-bulk-replace')) . "</li>";
+    echo "<li>" . wp_kses_post(__('<strong>Delete Backups</strong> &mdash; rows already marked verified that still have a backup.', 'wpbr-bulk-replace')) . "</li>";
     echo "</ul>";
     echo "<p class=\"description\">" . esc_html__('A button grays out only when none of your selected rows qualify, and its tooltip says why.', 'wpbr-bulk-replace') . "</p>";
+    echo "<p>" . esc_html__('Working through a long list: click the Staged file or matched-post heading to sort A to Z, click again for Z to A, and a third time to return to the original order. Tick one box, then hold Shift and tick another to select every shown row in between (it follows the filter and sort you have on).', 'wpbr-bulk-replace') . "</p>";
 
     echo "<h4>" . esc_html__('Processing a selection', 'wpbr-bulk-replace') . "</h4>";
     echo "<p>" . wp_kses_post(__('Tick the rows you want and click <strong>Backup &amp; Replace</strong>. You do not have to do the whole batch at once &mdash; run one file first, check it on the live site, then come back and do the rest. Running it repeatedly is fine; each pass only touches what you selected.', 'wpbr-bulk-replace')) . "</p>";
@@ -135,7 +137,7 @@ function wpbr_render_help_page() {
     echo "<hr><h2>" . esc_html__('Activity Log', 'wpbr-bulk-replace') . "</h2>";
     echo "<p>" . wp_kses_post(__('Every file processed, rolled back, verified or cleaned up is recorded under <strong>Activity Log</strong>, along with matching runs and reviewer imports. The on-screen log during a run is convenient but disappears; this one persists, so you can check what happened to a particular file days later.', 'wpbr-bulk-replace')) . "</p>";
     echo "<p>" . esc_html__('Filter by batch, action, result, or search a filename. Failed rows are tinted, and the counts at the top tell you at a glance whether a run was clean. If a file did not do what you expected, this is the first place to look — the message column carries the exact reason it was skipped or failed.', 'wpbr-bulk-replace') . "</p>";
-    echo "<p class=\"description\">" . esc_html__('Entries are kept until you clear them. There is a control at the bottom of the page to drop anything older than 30 or 90 days, or wipe it entirely; clearing the log never touches your files or batches.', 'wpbr-bulk-replace') . "</p>";
+    echo "<p class=\"description\">" . esc_html__('Entries are kept in full and cannot be cleared from this screen. Use the Who did it filter to see only what a person, the Assistant or a connected app did.', 'wpbr-bulk-replace') . "</p>";
 
     // ---------- Settings ----------
     echo "<hr><h2>" . esc_html__('Settings', 'wpbr-bulk-replace') . "</h2>";

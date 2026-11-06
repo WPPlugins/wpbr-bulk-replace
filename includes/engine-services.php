@@ -228,7 +228,7 @@ function wpbr_set_row_match($batch_id, $item_id, $post_id, array $fields = array
     $post_id    = ($post_id !== '' && $post_id !== null) ? intval($post_id) : null;
     $post_title = $post_id ? wpbr_clean_title(get_the_title($post_id)) : null;
 
-    $rename_to = sanitize_file_name(isset($fields['rename_to']) ? (string) $fields['rename_to'] : '');
+    $rename_to = wpbr_clean_rename(isset($fields['rename_to']) ? (string) $fields['rename_to'] : '');   // a row's stored name is tidied when the row is saved, never in bulk
     $template  = isset($fields['rename_template']) ? trim((string) $fields['rename_template']) : '';
     if ($template && $post_id && $row->staged_filename !== null) {
         $original  = $row->staged_filename;
@@ -249,7 +249,11 @@ function wpbr_set_row_match($batch_id, $item_id, $post_id, array $fields = array
         'rename_to' => $rename_to,
         'notes' => isset($fields['notes']) ? sanitize_text_field((string) $fields['notes']) : '',
     );
-    if ($changed) {
+    // A row the person actually worked on in the Review screen (the chunked save says so with `reviewed`) is a hand decision even when only its
+    // status, file name or notes changed: Refresh Matching must keep it. This records the decision; it is NOT a changed match, so it fires no
+    // learned-match event.
+    $reviewed = !empty($fields['reviewed']);
+    if ($changed || $reviewed) {
         // BOTH COLUMNS, AND THE SECOND ONE IS NOT COSMETIC. A row that had been matched by identifier and is then reassigned by a
         // person would otherwise keep `match_kind = exact`: the screen would call somebody's own decision an exact identifier, and
         // the re-match loop excludes `exact` from its hand-set protection, so the next run would overwrite the decision it was
@@ -270,6 +274,197 @@ function wpbr_set_row_match($batch_id, $item_id, $post_id, array $fields = array
         }
     }
     return array('changed' => $changed);
+}
+
+/**
+ * The most rows one Review save request may carry. The browser sends about half of this; the server does not trust the browser's number.
+ */
+function wpbr_review_chunk_max() {
+    return 100;
+}
+
+/**
+ * A short token for the editable state of a row, so a save can tell that somebody else changed it since the page was drawn.
+ *
+ * Built from the stored columns the Review screen edits (match, status, rename, notes), never from what the screen showed.
+ *
+ * @param object $row A batch item with matched_post_id, status, rename_to and notes.
+ * @return string
+ */
+function wpbr_review_row_rev($row) {
+    return substr(md5((int) $row->matched_post_id . '|' . (string) $row->status . '|' . (string) $row->rename_to . '|' . (string) $row->notes), 0, 12);
+}
+
+/**
+ * Save the Review rows a browser says changed. THE ONLY ROWS TOUCHED ARE THE ONES SUPPLIED: an omitted row is unchanged, never cleared.
+ *
+ * Every supplied row carries its full editable state (match, status, rename, notes), because wpbr_set_row_match() treats a missing field
+ * as empty. The write itself is wpbr_set_row_match(), the same service the form handler uses, so held rows, manual-match attribution,
+ * the learned-match events and the status rules are the ones that already exist.
+ *
+ * A row is answered `unchanged` when the stored row already holds what was sent (a retry after a lost answer), `conflict` when the stored
+ * row moved since the page was drawn (`base_rev` no longer matches) and it does not already hold what was sent, `refused` for a row that
+ * is not this batch's or is waiting for attention, `invalid` for a value that cannot be saved, and `saved` otherwise.
+ *
+ * @param int   $batch_id Batch id.
+ * @param array $rows     Each: id, post_id ('' for no match), status, rename_to, notes, manual_pick (bool), base_rev (string, optional).
+ * @return array|WP_Error `results` (one per row, in order: id, result, reason, row) and counts, or an error for a request that is malformed as a whole.
+ */
+function wpbr_review_save_rows($batch_id, array $rows) {
+    global $wpdb;
+    $batch_id = (int) $batch_id;
+    $batch    = wpbr_get_batch($batch_id);
+    if (!$batch) return new WP_Error('wpbr_review_no_batch', __('That batch does not exist.', 'wpbr-bulk-replace'));
+    if (count($rows) > wpbr_review_chunk_max()) {
+        return new WP_Error('wpbr_review_too_many', __('Too many rows in one request.', 'wpbr-bulk-replace'));
+    }
+    $seen = array();
+    foreach ($rows as $r) {
+        if (!is_array($r) || !isset($r['id']) || !is_numeric($r['id']) || (int) $r['id'] < 1
+            || !array_key_exists('post_id', $r) || !array_key_exists('status', $r) || !array_key_exists('rename_to', $r) || !array_key_exists('notes', $r)
+            || !is_scalar($r['post_id']) || !is_scalar($r['status']) || !is_scalar($r['rename_to']) || !is_scalar($r['notes'])) {
+            return new WP_Error('wpbr_review_malformed', __('A row in the request is incomplete.', 'wpbr-bulk-replace'));
+        }
+        $id = (int) $r['id'];
+        if (isset($seen[$id])) return new WP_Error('wpbr_review_duplicate', __('The same row was sent twice.', 'wpbr-bulk-replace'));
+        $seen[$id] = true;
+    }
+    if (!$rows) return array('results' => array(), 'counts' => array('saved' => 0, 'unchanged' => 0, 'refused' => 0, 'conflict' => 0, 'invalid' => 0));
+
+    $ids = array_keys($seen);
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; this read decides what the next write does, so it is never cached (docs/PLUGIN-CHECK.md).
+    $found = $wpdb->get_results($wpdb->prepare(
+        "SELECT id, staged_filename, matched_post_id, status, rename_to, notes, match_kind FROM {$wpdb->prefix}wpbr_batch_items WHERE batch_id = %d AND id IN (" . implode(',', array_fill(0, count($ids), '%d')) . ')',
+        array_merge(array($batch_id), $ids)
+    ));
+    $by_id = array();
+    foreach ($found as $f) $by_id[(int) $f->id] = $f;
+
+    $results = array();
+    $counts  = array('saved' => 0, 'unchanged' => 0, 'refused' => 0, 'conflict' => 0, 'invalid' => 0);
+    foreach ($rows as $r) {
+        $id  = (int) $r['id'];
+        $out = array('id' => $id, 'result' => '', 'reason' => '');
+        $row = isset($by_id[$id]) ? $by_id[$id] : null;
+        if (!$row) {
+            $out['result'] = 'refused'; $out['reason'] = 'not_in_batch';
+        } elseif ($row->status === 'needs_attention') {
+            $out['result'] = 'refused'; $out['reason'] = 'held';
+        } else {
+            $post_in = trim((string) $r['post_id']);
+            if ($post_in === '0') $post_in = '';   // A stored 0 is "no match", the same as empty (the screen renders what is stored).
+            $post_id = null;
+            $problem = '';
+            if ($post_in !== '') {
+                if (!ctype_digit($post_in)) {
+                    $problem = 'bad_post';
+                } elseif ((int) $post_in === (int) $row->matched_post_id) {
+                    // The match the row ALREADY holds, unchanged: kept even when that post has since been deleted or unpublished. The screen
+                    // shows such an orphaned match on purpose, and saving a note or a status must not be refused because of it.
+                    $post_id = (int) $post_in;
+                } elseif ((int) $post_in < 1 || get_post_status((int) $post_in) === false) {
+                    $problem = 'bad_post';           // A NEWLY chosen post has to exist.
+                } else {
+                    $post_id = (int) $post_in;
+                }
+            }
+            $status_in = sanitize_text_field((string) $r['status']);
+            if (!$problem && !in_array($status_in, wpbr_selectable_statuses(), true) && $status_in !== $row->status) $problem = 'bad_status';
+            if (!$problem && (strlen((string) $r['rename_to']) > 255 || strlen((string) $r['notes']) > 2000)) $problem = 'too_long';
+            if ($problem) {
+                $out['result'] = 'invalid'; $out['reason'] = $problem;
+            } else {
+                $target_status = wpbr_review_status($status_in, $row->status);
+                $target_rename = wpbr_clean_rename((string) $r['rename_to']);   // the same cleaning the write applies, so "already saved" means the same thing
+                $target_notes  = sanitize_text_field((string) $r['notes']);
+                $manual_pick   = !empty($r['manual_pick']);
+                $already = intval($row->matched_post_id) === intval($post_id)
+                    && (string) $row->status === (string) $target_status
+                    && (string) $row->rename_to === (string) $target_rename
+                    && (string) $row->notes === (string) $target_notes
+                    // A hand decision already recorded for this same post is not recorded twice (a retry must not repeat the learned-match event).
+                    && (!$manual_pick || ($post_id && $row->match_kind === WPBR_MATCH_MANUAL));
+                if ($already) {
+                    $out['result'] = 'unchanged';
+                } elseif (isset($r['base_rev']) && is_string($r['base_rev']) && $r['base_rev'] !== '' && $r['base_rev'] !== wpbr_review_row_rev($row)) {
+                    $out['result'] = 'conflict'; $out['reason'] = 'changed_elsewhere';
+                } else {
+                    $res = wpbr_set_row_match($batch_id, $id, $post_id, array(
+                        'status'      => $status_in,
+                        'rename_to'   => (string) $r['rename_to'],
+                        'notes'       => (string) $r['notes'],
+                        'manual_pick' => $manual_pick,
+                        // Only a row the person edited or picked counts as reviewed; a row sent just because a suggested file name was shown does not.
+                        'reviewed'    => $manual_pick || !empty($r['touched']),
+                    ), array('row' => $row, 'batch' => $batch));
+                    if ($res === false) { $out['result'] = 'refused'; $out['reason'] = 'not_editable'; } else { $out['result'] = 'saved'; }
+                }
+            }
+        }
+        $counts[$out['result']]++;
+        $results[] = $out;
+    }
+
+    // What the rows hold NOW, so the screen can show what was really saved (the status rules and file-name cleaning may have changed what was typed).
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; the answer reports what was just written, so it is never cached.
+    $after = $wpdb->get_results($wpdb->prepare(
+        "SELECT id, matched_post_id, status, rename_to, notes FROM {$wpdb->prefix}wpbr_batch_items WHERE batch_id = %d AND id IN (" . implode(',', array_fill(0, count($ids), '%d')) . ')',
+        array_merge(array($batch_id), $ids)
+    ));
+    $now = array();
+    foreach ($after as $a) {
+        $now[(int) $a->id] = array('post_id' => $a->matched_post_id === null ? '' : (string) $a->matched_post_id, 'status' => (string) $a->status, 'rename_to' => (string) $a->rename_to, 'notes' => (string) $a->notes, 'rev' => wpbr_review_row_rev($a));
+    }
+    foreach ($results as $i => $o) {
+        if (isset($now[$o['id']])) $results[$i]['row'] = $now[$o['id']];
+    }
+    return array('results' => $results, 'counts' => $counts);
+}
+
+/**
+ * One Activity Log line for one press of Save, however many requests the browser used for it.
+ *
+ * The browser sends a changed-rows save in groups and names the whole press with a run id. The first group that saved something writes the line; the
+ * next groups of the same press update the same line with the running totals, so a 1,200-row save is one line, not twenty-four. A group that saved
+ * nothing writes nothing, and a group answered again from the stored reply (a retry) never reaches here, so a retry is not counted twice. The line says
+ * how many rows were saved and, if any were refused or changed elsewhere, how many were not. It carries no file names or contents.
+ *
+ * @param int    $batch_id Batch id.
+ * @param string $run_id   The browser's id for this press of Save.
+ * @param array  $counts   The `counts` wpbr_review_save_rows() returned for the group.
+ * @return void
+ */
+function wpbr_review_log_save($batch_id, $run_id, array $counts) {
+    global $wpdb;
+    $saved = (int) $counts['saved'];
+    $not   = (int) $counts['refused'] + (int) $counts['conflict'] + (int) $counts['invalid'];
+    if ($saved < 1) return;
+    $key   = 'wpbr_rvlog_' . md5((int) $batch_id . '|' . get_current_user_id() . '|' . $run_id);
+    $state = get_transient($key);
+    if (!is_array($state)) $state = array('log_id' => 0, 'saved' => 0, 'not' => 0);
+    $state['saved'] += $saved;
+    $state['not']   += $not;
+    $message = sprintf(
+        /* translators: %s is a number of rows. */
+        _n('Review changes saved for %s row.', 'Review changes saved for %s rows.', $state['saved'], 'wpbr-bulk-replace'),
+        number_format_i18n($state['saved'])
+    );
+    if ($state['not']) {
+        $message .= ' ' . sprintf(
+            /* translators: %s is a number of rows. */
+            _n('%s row was not saved.', '%s rows were not saved.', $state['not'], 'wpbr-bulk-replace'),
+            number_format_i18n($state['not'])
+        );
+    }
+    $result = $state['not'] ? 'info' : 'success';
+    if ($state['log_id']) {
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; a write, and nothing here is cached.
+        $wpdb->update(wpbr_table_log(), array('message' => $message, 'result' => $result), array('id' => (int) $state['log_id'], 'batch_id' => (int) $batch_id));
+    } else {
+        wpbr_log($batch_id, null, null, 'save_review', $result, $message);
+        $state['log_id'] = (int) $wpdb->insert_id;
+    }
+    set_transient($key, $state, HOUR_IN_SECONDS);
 }
 
 /**
@@ -439,7 +634,7 @@ function wpbr_describe_row($item, $batch, array $all_items = array(), array $sha
         return $stop('already_in_place', 'replaced_already_in_place');
     }
 
-    $desired = $item->rename_to ? sanitize_file_name($item->rename_to) : '';
+    $desired = $item->rename_to ? wpbr_clean_rename($item->rename_to) : '';   // same cleaning as the write, so the decision and the file agree
     return $stop(($desired && $desired !== basename($live_path)) ? 'rename' : 'overwrite');
 }
 
@@ -565,6 +760,9 @@ function wpbr_match_batch_items($batch_id, $post_type, $meta_keys, $statuses = n
             && null === $item->confidence_score
             && !in_array(isset($item->match_kind) ? $item->match_kind : '',
                 array(WPBR_MATCH_EXACT, WPBR_MATCH_REMEMBERED), true);
+
+        // A row a person reviewed in the Review screen is marked manual, with or without a match: a match they cleared must stay cleared.
+        if (!$hand_set && isset($item->match_kind) && $item->match_kind === WPBR_MATCH_MANUAL) $hand_set = true;
 
         if ($hand_set || ($remembered && $item->matched_post_id && intval($item->matched_post_id) === intval($remembered->matched_post_id))) {
             $protected_count++;

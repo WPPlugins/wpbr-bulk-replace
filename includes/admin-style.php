@@ -55,6 +55,18 @@ function wpbr_admin_header($title, $eyebrow = '', array $chips = array(), $actio
     if ($action !== '') {
         $html .= '<div class="wpbr-header-action">' . $action . '</div>';
     }
+    /**
+     * Tools for the header's right edge, after the page's own action: a button or two that belong to every WPBR screen (the Assistant launcher is
+     * the first). Return already-escaped HTML; it is passed through wp_kses() with the list below, so only those tags and attributes survive.
+     * Return '' for none. A tool that is missing must never leave a gap, so nothing is printed around an empty answer.
+     *
+     * @param string $tools HTML so far ('').
+     * @param string $title The page's h1 text.
+     */
+    $tools = apply_filters('wpbr_admin_header_tools', '', $title);
+    if (is_string($tools) && $tools !== '') {
+        $html .= '<div class="wpbr-header-tools">' . $tools . '</div>';
+    }
     if ($chips) {
         $html .= '<p class="wpbr-meta">';
         foreach ($chips as $chip) {
@@ -73,11 +85,13 @@ function wpbr_admin_header_allowed_html() {
         'img'    => array('class' => true, 'src' => true, 'alt' => true, 'width' => true, 'height' => true),
         'p'      => array('class' => true),
         'h1'     => array(),
-        'span'   => array('class' => true),
+        'span'   => array('class' => true, 'aria-hidden' => true),
         'code'   => array(),
         'hr'     => array('class' => true),
         'div'    => array('class' => true),
         'a'      => array('class' => true, 'href' => true),
+        // A header tool is a button that opens something on the same screen (see the `wpbr_admin_header_tools` filter).
+        'button' => array('type' => true, 'id' => true, 'class' => true, 'aria-expanded' => true, 'aria-controls' => true, 'aria-haspopup' => true, 'data-placement' => true),
     );
 }
 

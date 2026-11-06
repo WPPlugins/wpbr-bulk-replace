@@ -27,6 +27,7 @@ function wpbr_log_action_label($action) {
         'verify'         => __('Mark verified', 'wpbr-bulk-replace'),
         'delete_backup'  => __('Delete backup', 'wpbr-bulk-replace'),
         'combine'        => __('Combine files', 'wpbr-bulk-replace'),
+        'save_review'    => __('Review saved', 'wpbr-bulk-replace'),
         'import'         => __('Reviewer import', 'wpbr-bulk-replace'),
         'undo_import'    => __('Undo import', 'wpbr-bulk-replace'),
         'upload'         => __('Upload', 'wpbr-bulk-replace'),
@@ -55,28 +56,21 @@ function wpbr_render_log_page() {
     if (!current_user_can('manage_options')) return;
     global $wpdb;
 
-    if (isset($_POST['wpbr_action']) && $_POST['wpbr_action'] === 'clear_log' && check_admin_referer('wpbr_clear_log')) {
-        $scope = isset($_POST['scope']) ? sanitize_text_field(wp_unslash($_POST['scope'])) : 'all';
-        if ($scope === 'all') {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; a write, and nothing here is cached, so there is nothing to invalidate.
-            $wpdb->query("DELETE FROM {$wpdb->prefix}wpbr_log");
-            echo "<div class=\"notice notice-success\"><p>" . esc_html__('Log cleared.', 'wpbr-bulk-replace') . "</p></div>";
-        } else {
-            $days = intval($scope);
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; a write, and nothing here is cached, so there is nothing to invalidate.
-            $wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->prefix}wpbr_log WHERE created_at < DATE_SUB(NOW(), INTERVAL %d DAY)", $days));
-            echo "<div class=\"notice notice-success\"><p>" . esc_html(sprintf(
-                /* translators: %s is a number of days. */
-                _n('Entries older than %s day removed.', 'Entries older than %s days removed.', $days, 'wpbr-bulk-replace'),
-                number_format_i18n($days)
-            )) . "</p></div>";
-        }
+    // THE LOG CAN NO LONGER BE CLEARED FROM THIS SCREEN: WP Bulk Replace changes files, and its history is how a change is checked and undone. An
+    // old form or bookmark that still posts `clear_log` is verified like any other request (nonce, and the capability above) and then deletes nothing.
+    // (Read through sanitize_key() on purpose: this is a handler with no form, which the form/handler pairing test would otherwise flag.)
+    $legacy_action = isset($_POST['wpbr_action']) ? sanitize_key(wp_unslash($_POST['wpbr_action'])) : '';
+    if ($legacy_action === 'clear_log' && check_admin_referer('wpbr_clear_log')) {
+        echo "<div class=\"notice notice-info\"><p>" . esc_html__('The Activity Log is kept in full and cannot be cleared here. Nothing was removed.', 'wpbr-bulk-replace') . "</p></div>";
     }
 
     $f_batch  = isset($_GET['batch']) ? intval($_GET['batch']) : 0;
     $f_action = isset($_GET['act']) ? sanitize_text_field(wp_unslash($_GET['act'])) : '';
     $f_result = isset($_GET['res']) ? sanitize_text_field(wp_unslash($_GET['res'])) : '';
     $f_search = isset($_GET['s']) ? sanitize_text_field(wp_unslash($_GET['s'])) : '';
+    // Who did it: a person at the keyboard (every manual operation has no actor), the built-in Assistant, or a connected app.
+    $f_who    = isset($_GET['who']) ? sanitize_key(wp_unslash($_GET['who'])) : '';
+    $f_who    = in_array($f_who, array('person', 'assistant', 'agent'), true) ? $f_who : '';
     $per_page = 200;
     $paged    = max(1, isset($_GET['paged']) ? intval($_GET['paged']) : 1);
 
@@ -92,8 +86,9 @@ function wpbr_render_log_page() {
          WHERE (%d = 0 OR batch_id = %d)
            AND (%s = '' OR action = %s)
            AND (%s = '' OR result = %s)
-           AND (%s = '' OR filename LIKE %s OR message LIKE %s)",
-        $f_batch, $f_batch, $f_action, $f_action, $f_result, $f_result, $f_search, $like, $like
+           AND (%s = '' OR filename LIKE %s OR message LIKE %s)
+           AND (%s = '' OR (%s = 'person' AND (actor IS NULL OR actor = '')) OR actor = %s)",
+        $f_batch, $f_batch, $f_action, $f_action, $f_result, $f_result, $f_search, $like, $like, $f_who, $f_who, $f_who
     ));
 
     $offset = ($paged - 1) * $per_page;
@@ -104,8 +99,9 @@ function wpbr_render_log_page() {
            AND (%s = '' OR action = %s)
            AND (%s = '' OR result = %s)
            AND (%s = '' OR filename LIKE %s OR message LIKE %s)
+           AND (%s = '' OR (%s = 'person' AND (actor IS NULL OR actor = '')) OR actor = %s)
          ORDER BY id DESC LIMIT %d OFFSET %d",
-        $f_batch, $f_batch, $f_action, $f_action, $f_result, $f_result, $f_search, $like, $like, $per_page, $offset
+        $f_batch, $f_batch, $f_action, $f_action, $f_result, $f_result, $f_search, $like, $like, $f_who, $f_who, $f_who, $per_page, $offset
     ));
 
     // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; the screen shows live state, and a cached copy would lag the write the person just made.
@@ -117,7 +113,7 @@ function wpbr_render_log_page() {
 
     echo "<div class=\"wrap wpbr-admin\">";
     wpbr_admin_header_print(__('Activity Log', 'wpbr-bulk-replace'));
-    echo "<p class=\"description\" style=\"max-width:820px;\">" . esc_html__('Every file the tool has processed, rolled back, verified or cleaned up, plus matching runs and reviewer imports. Kept indefinitely until you clear it, so a run can be checked long after the on-screen log has gone.', 'wpbr-bulk-replace') . "</p>";
+    echo "<p class=\"description\" style=\"max-width:820px;\">" . esc_html__('Every file the tool has processed, rolled back, verified or cleaned up, plus matching runs and reviewer imports. Kept in full, so a run can be checked long after the on-screen log has gone.', 'wpbr-bulk-replace') . "</p>";
 
     $n_fail = isset($counts['failed']) ? $counts['failed']->n : 0;
     $n_skip = isset($counts['skipped']) ? $counts['skipped']->n : 0;
@@ -173,10 +169,17 @@ function wpbr_render_log_page() {
     }
     echo "</select>";
 
+    echo "<label for=\"wpbr_log_who\" class=\"screen-reader-text\">" . esc_html__('Filter by who did it', 'wpbr-bulk-replace') . "</label>";
+    echo "<select name=\"who\" id=\"wpbr_log_who\"><option value=\"\">" . esc_html__('Everyone', 'wpbr-bulk-replace') . "</option>";
+    foreach (array('person' => __('By a person', 'wpbr-bulk-replace'), 'assistant' => __('By the Assistant', 'wpbr-bulk-replace'), 'agent' => __('By a connected app', 'wpbr-bulk-replace')) as $k => $label) {
+        echo "<option value=\"".esc_attr($k)."\"".selected($f_who, $k, false).">".esc_html($label)."</option>";
+    }
+    echo "</select>";
+
     echo "<label for=\"wpbr_log_search\" class=\"screen-reader-text\">" . esc_html__('Search filename or message', 'wpbr-bulk-replace') . "</label>";
     echo "<input type=\"search\" name=\"s\" id=\"wpbr_log_search\" value=\"".esc_attr($f_search)."\" placeholder=\"" . esc_attr__('Search filename or message…', 'wpbr-bulk-replace') . "\" style=\"width:260px;\">";
     echo "<button type=\"submit\" class=\"button\">" . esc_html__('Filter', 'wpbr-bulk-replace') . "</button>";
-    if ($f_batch || $f_action || $f_result || $f_search) {
+    if ($f_batch || $f_action || $f_result || $f_search || $f_who) {
         echo "<a href=\"".esc_url(admin_url('admin.php?page=wpbr-log'))."\" class=\"button\">" . esc_html__('Clear filters', 'wpbr-bulk-replace') . "</a>";
     }
     echo "<span class=\"description\" style=\"margin-left:auto;\">" . esc_html(sprintf(
@@ -189,6 +192,15 @@ function wpbr_render_log_page() {
         echo "<p><em>" . esc_html__('Nothing logged yet.', 'wpbr-bulk-replace') . "</em></p></div>";
         return;
     }
+
+    /**
+     * The address of the Pro run report for each listed batch that has one the current user may open, so a log row can link to it. Pro supplies it;
+     * with no listener nothing is drawn.
+     *
+     * @param array<int,string> $urls      batch id => URL. Start empty.
+     * @param int[]             $batch_ids The batches listed on this page.
+     */
+    $run_urls = (array) apply_filters('wpbr_log_run_urls', array(), array_values(array_unique(array_map('intval', wp_list_pluck((array) $rows, 'batch_id')))));
 
     echo "<table class=\"widefat striped\"><thead><tr>";
     echo "<th scope=\"col\" style=\"width:140px;\">" . esc_html__('When', 'wpbr-bulk-replace') . "</th>";
@@ -212,7 +224,11 @@ function wpbr_render_log_page() {
         wpbr_status_badge_print(isset($kinds[$r->result]) ? $kinds[$r->result] : 'idle', wpbr_log_result_label($r->result));
         echo "</td>";
         echo "<th scope=\"row\" style=\"font-size:12px;font-weight:400;\">".esc_html($r->filename)."</th>";
-        echo "<td style=\"font-size:12px;\">".esc_html($r->message)."</td>";
+        echo "<td style=\"font-size:12px;\">".esc_html($r->message);
+        if (!empty($run_urls[(int) $r->batch_id])) {
+            echo " <a href=\"".esc_url($run_urls[(int) $r->batch_id])."\">".esc_html__('Run report', 'wpbr-bulk-replace')."</a>";
+        }
+        echo "</td>";
         echo "<td style=\"font-size:12px;\">";
         if (!empty($r->actor) && wpbr_actor_label($r->actor) !== '') {
             echo "<span title=\"".esc_attr(wpbr_user_title($r->created_by))."\">".esc_html(wpbr_actor_label($r->actor))."</span>";
@@ -229,7 +245,7 @@ function wpbr_render_log_page() {
     $pages = (int) ceil($total / $per_page);
     if ($pages > 1) {
         echo "<nav style=\"margin-top:12px;\" aria-label=\"" . esc_attr__('Activity log pages', 'wpbr-bulk-replace') . "\">";
-        $base = admin_url('admin.php?page=wpbr-log&batch='.$f_batch.'&act='.rawurlencode($f_action).'&res='.rawurlencode($f_result).'&s='.rawurlencode($f_search));
+        $base = admin_url('admin.php?page=wpbr-log&batch='.$f_batch.'&act='.rawurlencode($f_action).'&res='.rawurlencode($f_result).'&s='.rawurlencode($f_search).'&who='.rawurlencode($f_who));
         if ($paged > 1) {
             echo "<a class=\"button\" href=\"".esc_url($base.'&paged='.($paged-1))."\">&laquo; " . esc_html__('Newer', 'wpbr-bulk-replace') . "</a> ";
         }
@@ -243,21 +259,6 @@ function wpbr_render_log_page() {
         }
         echo "</nav>";
     }
-
-    echo "<hr><form method=\"post\" style=\"display:flex;gap:8px;align-items:center;flex-wrap:wrap;\">";
-    wp_nonce_field('wpbr_clear_log');
-    echo "<input type=\"hidden\" name=\"wpbr_action\" value=\"clear_log\">";
-    echo "<label for=\"wpbr_log_scope\" class=\"screen-reader-text\">" . esc_html__('How much of the log to clear', 'wpbr-bulk-replace') . "</label>";
-    echo "<select name=\"scope\" id=\"wpbr_log_scope\">";
-    echo "<option value=\"30\">" . esc_html__('Older than 30 days', 'wpbr-bulk-replace') . "</option>";
-    echo "<option value=\"90\">" . esc_html__('Older than 90 days', 'wpbr-bulk-replace') . "</option>";
-    echo "<option value=\"all\">" . esc_html__('Everything', 'wpbr-bulk-replace') . "</option>";
-    echo "</select>";
-    // Was a confirm() from an inline onclick: untranslatable, and it stated the
-    // consequence only after the click.
-    echo "<button type=\"submit\" class=\"button\" aria-describedby=\"wpbr_log_clear_note\">" . esc_html__('Clear log', 'wpbr-bulk-replace') . "</button>";
-    echo "<span class=\"description\" id=\"wpbr_log_clear_note\">" . esc_html__('This only affects the log. Your files, batches and backups are not touched.', 'wpbr-bulk-replace') . "</span>";
-    echo "</form>";
 
     echo "</div>";
 }

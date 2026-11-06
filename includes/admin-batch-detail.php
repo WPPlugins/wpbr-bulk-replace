@@ -825,12 +825,13 @@ function wpbr_render_step_match($batch, $batch_id, $candidates) {
 }
 
 function wpbr_filename_safe($str) {
-    $str = (string) $str;
-    $str = str_replace(array('.', "'", '(', ')', ','), '', $str);
+    // Dashes first (see wpbr_dashes_to_hyphens): WordPress would turn them into hyphens only AFTER the collapse below.
+    $str = wpbr_dashes_to_hyphens($str);
+    $str = str_replace(array('.', "'", "\xe2\x80\x99", '(', ')', ','), '', $str);   // including the typographic apostrophe
     $str = str_replace('&', 'and', $str);
     $str = preg_replace('/\s+/', '-', trim($str));
     $str = preg_replace('/-+/', '-', $str);
-    return sanitize_file_name($str);
+    return trim(wpbr_collapse_filename_hyphens(sanitize_file_name($str)), '-');
 }
 
 function wpbr_apply_rename_template($template, $post_id, $original_filename, $ext) {
@@ -854,7 +855,7 @@ function wpbr_apply_rename_template($template, $post_id, $original_filename, $ex
         }
     }
 
-    return sanitize_file_name($result);
+    return wpbr_clean_rename($result);
 }
 
 /**
@@ -1027,7 +1028,7 @@ function wpbr_render_review_row($item, $candidates, $batch, $conflict_ids = arra
     $held        = ($item->status === 'needs_attention');
     $held_reason = __('Deal with this file in the panel at the top of the page first.', 'wpbr-bulk-replace');
 
-    echo "<tr data-tier=\"".esc_attr($tier)."\" data-needs-attach=\"".(($needs_new_attach && !$confirmed_new) ? '1' : '0')."\" data-conflict=\"".($has_conflict ? '1' : '0')."\" data-conflict-group=\"".esc_attr($conflict_group)."\" data-status=\"".esc_attr($item->status)."\" data-post-id=\"".esc_attr($item->matched_post_id)."\" data-item-id=\"".esc_attr($item->id)."\">";
+    echo "<tr data-tier=\"".esc_attr($tier)."\" data-needs-attach=\"".(($needs_new_attach && !$confirmed_new) ? '1' : '0')."\" data-conflict=\"".($has_conflict ? '1' : '0')."\" data-conflict-group=\"".esc_attr($conflict_group)."\" data-status=\"".esc_attr($item->status)."\" data-post-id=\"".esc_attr($item->matched_post_id)."\" data-item-id=\"".esc_attr($item->id)."\" data-rev=\"".esc_attr(wpbr_review_row_rev($item))."\">";
 
     echo "<td data-colname=\"\" class=\"wpbr-check-col\"><input type=\"checkbox\" class=\"wpbr-row-check\" name=\"item_ids[]\" value=\"".intval($item->id)."\" data-ext=\"".esc_attr($ext)."\" aria-label=\"".esc_attr(wpbr_row_control_label(__('Select', 'wpbr-bulk-replace'), $item))."\"";
     wpbr_echo_held_attributes($held, $held_reason);
@@ -1035,7 +1036,20 @@ function wpbr_render_review_row($item, $candidates, $batch, $conflict_ids = arra
 
     echo "<td data-colname=\"Staged filename\" data-label=\"".esc_attr__('Staged filename', 'wpbr-bulk-replace')."\">";
     echo "<span>".esc_html($item->staged_filename)."</span> ";
-    echo "<a href=\"".esc_url(wpbr_preview_url($item->id))."\" target=\"_blank\" class=\"wpbr-preview-icon\" title=\"Preview file\" aria-label=\"Preview file\"><span class=\"dashicons dashicons-visibility\"></span></a>";
+    echo "<a href=\"".esc_url(wpbr_preview_url($item->id))."\" target=\"_blank\" class=\"wpbr-preview-icon\" title=\"Preview file\" aria-label=\"".esc_attr(sprintf(
+        /* translators: %s is a file name. */
+        __('Preview %s', 'wpbr-bulk-replace'),
+        $item->staged_filename
+    ))."\"><span class=\"dashicons dashicons-visibility\" aria-hidden=\"true\"></span></a>";
+    // Takes this one staged file out of the batch. Same action, same confirmation and same checks as the toolbar Delete (the script hands the row to it).
+    $remove_label = sprintf(
+        /* translators: %s is a file name. */
+        __('Remove %s from this batch', 'wpbr-bulk-replace'),
+        $item->staged_filename
+    );
+    echo "<button type=\"button\" class=\"wpbr-row-delete\" data-item-id=\"".intval($item->id)."\" data-filename=\"".esc_attr($item->staged_filename)."\" aria-label=\"".esc_attr($remove_label)."\"".($held ? '' : " title=\"".esc_attr($remove_label)."\"");
+    wpbr_echo_held_attributes($held, $held_reason);
+    echo "><span class=\"dashicons dashicons-trash\" aria-hidden=\"true\"></span></button>";
     if ($has_conflict) {
         $ci = $conflict_ids[$item->id];
         echo "<div style=\"font-size:12px;color:#b32d2e;margin-top:2px;\">";
@@ -1123,7 +1137,7 @@ function wpbr_render_review_row($item, $candidates, $batch, $conflict_ids = arra
         $rename_value = wpbr_suggested_filename($item->matched_post_id, $item->staged_filename, $existing);
         $rename_suggested = ($rename_value !== '');
     }
-    echo "<input type=\"text\" name=\"rename_to[".intval($item->id)."]\" class=\"wpbr-rename-input\" aria-label=\"".esc_attr(wpbr_row_control_label(__('Rename to', 'wpbr-bulk-replace'), $item))."\" value=\"".esc_attr($rename_value)."\" style=\"width:100%;box-sizing:border-box;".esc_attr($rename_style)."\"";
+    echo "<input type=\"text\" name=\"rename_to[".intval($item->id)."]\" class=\"wpbr-rename-input\"".($rename_suggested ? " data-suggested=\"1\"" : "")." aria-label=\"".esc_attr(wpbr_row_control_label(__('Rename to', 'wpbr-bulk-replace'), $item))."\" value=\"".esc_attr($rename_value)."\" style=\"width:100%;box-sizing:border-box;".esc_attr($rename_style)."\"";
     wpbr_echo_held_attributes($held, $held_reason);
     echo ">";
     if ($held) {
@@ -1179,6 +1193,14 @@ function wpbr_render_step_review($batch, $batch_id, $items, $candidates) {
     echo ".wpbr-preview-icon{color:#787c82;text-decoration:none;vertical-align:middle;display:inline-flex;}";
     echo ".wpbr-preview-icon:hover{color:#2271b1;}";
     echo ".wpbr-preview-icon .dashicons{font-size:16px;width:16px;height:16px;}";
+    echo ".wpbr-row-delete{background:none;border:0;padding:4px;margin:0 0 0 2px;min-width:28px;min-height:28px;cursor:pointer;color:#a7aaad;vertical-align:middle;line-height:1;border-radius:3px;}";
+    echo ".wpbr-row-delete:hover:not(:disabled){color:#b32d2e;}";
+    echo ".wpbr-row-delete:focus-visible{outline:2px solid #2271b1;outline-offset:1px;color:#b32d2e;}";
+    echo ".wpbr-row-delete:disabled{cursor:not-allowed;opacity:.5;}";
+    echo ".wpbr-row-delete .dashicons{font-size:16px;width:16px;height:16px;}";
+    echo ".wpbr-isolate-banner{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;background:#fcf9e8;border:1px solid #dba617;border-left-width:4px;padding:10px 14px;margin:0 0 12px;}";
+    echo ".wpbr-isolate-banner[hidden]{display:none;}";
+    echo "@media screen and (max-width: 782px){.wpbr-row-delete{min-width:44px;min-height:44px;}}";
     echo ".wpbr-view-post-icon{color:#787c82;text-decoration:none;flex-shrink:0;display:inline-flex;align-items:center;}";
     echo ".wpbr-view-post-icon:hover{color:#2271b1;}";
     echo ".wpbr-view-post-icon .dashicons{font-size:16px;width:16px;height:16px;}";
@@ -1530,6 +1552,7 @@ function wpbr_render_step_review($batch, $batch_id, $items, $candidates) {
     echo "<input type=\"hidden\" name=\"wpbr_action\" value=\"save_review\">";
     echo "<input type=\"hidden\" name=\"manual_picks_json\" id=\"wpbr_manual_picks_json\" value=\"\">";
     echo "<input type=\"hidden\" name=\"expected_rows\" value=\"".count($active_items)."\">";
+    wpbr_review_save_enqueue($batch_id);
 
     echo "<div id=\"wpbr_sticky_toolbar\">";
     echo "<div id=\"wpbr_bulk_actions\" style=\"display:none;align-items:center;gap:8px;flex-wrap:wrap;\">";
@@ -1550,19 +1573,23 @@ function wpbr_render_step_review($batch, $batch_id, $items, $candidates) {
     echo "<button type=\"submit\" name=\"wpbr_sub\" value=\"skip_selected\" id=\"wpbr_btn_skip\" class=\"button\" disabled>" . esc_html__('Skip for Now', 'wpbr-bulk-replace') . "</button>";
     echo "<button type=\"submit\" name=\"wpbr_sub\" value=\"confirm_new_attach_bulk\" id=\"wpbr_btn_confirm_new\" class=\"button\" disabled>" . esc_html__('Confirm New Attachments', 'wpbr-bulk-replace') . "</button>";
     echo "<button type=\"submit\" name=\"wpbr_sub\" value=\"delete_selected\" id=\"wpbr_btn_delete\" class=\"button\" disabled data-wpbr-confirm-title=\"".esc_attr__('Delete the selected files from this batch?', 'wpbr-bulk-replace')."\" data-wpbr-confirm=\"".esc_attr__('This cannot be undone.', 'wpbr-bulk-replace')."\" data-wpbr-confirm-label=\"".esc_attr__('Delete files', 'wpbr-bulk-replace')."\">" . esc_html__('Delete', 'wpbr-bulk-replace') . "</button>";
+    // The trash button on a row presses this one (the script fills in the question and the row). It is the same action as Delete above, so the
+    // server side, the confirmation word and the checks are the ones that already exist.
+    echo "<button type=\"submit\" name=\"wpbr_sub\" value=\"delete_selected\" id=\"wpbr_row_delete_proxy\" hidden tabindex=\"-1\" aria-hidden=\"true\" data-wpbr-confirm-title=\"\" data-wpbr-confirm=\"\" data-wpbr-confirm-label=\"".esc_attr__('Remove file', 'wpbr-bulk-replace')."\"></button>";
     echo "</div>";
     echo "<div class=\"wpbr-toolbar-group\" style=\"display:flex;gap:8px;margin-left:auto;\">";
-    echo "<button type=\"submit\" name=\"wpbr_sub\" value=\"rerun_matching\" class=\"button\" data-wpbr-confirm-title=\"".esc_attr__('Save changes and re-run matching?', 'wpbr-bulk-replace')."\" data-wpbr-confirm=\"".esc_attr__('Rows you set by hand are left alone. Rows still carrying an automatic match will be re-matched using the current abbreviations and settings.', 'wpbr-bulk-replace')."\" data-wpbr-confirm-label=\"".esc_attr__('Save and re-run', 'wpbr-bulk-replace')."\">" . esc_html__('Refresh Matching', 'wpbr-bulk-replace') . "</button>";
+    echo "<button type=\"submit\" name=\"wpbr_sub\" value=\"rerun_matching\" class=\"button\" data-wpbr-save-lock=\"1\" data-wpbr-confirm-title=\"".esc_attr__('Save changes and re-run matching?', 'wpbr-bulk-replace')."\" data-wpbr-confirm=\"".esc_attr__('Rows you have edited or confirmed are kept; automatic suggestions are recalculated using the current abbreviations and settings.', 'wpbr-bulk-replace')."\" data-wpbr-confirm-label=\"".esc_attr__('Save and re-run', 'wpbr-bulk-replace')."\">" . esc_html__('Refresh Matching', 'wpbr-bulk-replace') . "</button>";
     echo "<button type=\"button\" id=\"wpbr_toggle_custom_filter\" class=\"button\" aria-expanded=\"false\" aria-controls=\"wpbr_custom_filter_panel\">" . esc_html__('Custom Filter', 'wpbr-bulk-replace') . "</button>";
     echo "<button type=\"button\" id=\"wpbr_toggle_rename\" class=\"button\" aria-expanded=\"false\" aria-controls=\"wpbr_rename_panel\">" . esc_html__('Bulk Rename', 'wpbr-bulk-replace') . "</button>";
-    echo "<button type=\"submit\" class=\"button button-primary\">" . esc_html__('Save Changes', 'wpbr-bulk-replace') . "</button>";
+    echo "<span id=\"wpbr_save_status\" class=\"wpbr-save-status\" role=\"status\" aria-live=\"polite\" style=\"align-self:center;font-size:13px;\"></span>";
+    echo "<button type=\"submit\" id=\"wpbr_save_changes\" class=\"button button-primary\" data-wpbr-save-lock=\"1\">" . esc_html__('Save Changes', 'wpbr-bulk-replace') . "</button>";
     echo "</div>";
     echo "</div>";
 
     echo "<div id=\"wpbr_rename_panel\" style=\"background:#f6f7f7;border:1px solid #dcdcde;padding:12px 16px;margin-bottom:16px;display:none;\">";
     echo "<label for=\"wpbr_rename_template\">" . wp_kses_post(__('<strong>Bulk rename template</strong></label><br>', 'wpbr-bulk-replace'));
     echo "<input type=\"text\" name=\"rename_template\" id=\"wpbr_rename_template\" placeholder=\"{title}.{ext}\" style=\"width:400px;margin-top:6px;\">";
-    echo "<button type=\"submit\" name=\"wpbr_sub\" value=\"apply_template\" class=\"button\" style=\"margin-left:8px;\">" . esc_html__('Apply to All Matched Rows', 'wpbr-bulk-replace') . "</button>";
+    echo "<button type=\"submit\" name=\"wpbr_sub\" value=\"apply_template\" class=\"button\" data-wpbr-save-lock=\"1\" style=\"margin-left:8px;\">" . esc_html__('Apply to All Matched Rows', 'wpbr-bulk-replace') . "</button>";
     $tag_label = wpbr_post_type_label($batch->post_type);
     $tags = array(
         /* translators: %s is the singular label of a post type, e.g. "product". */
@@ -1720,6 +1747,12 @@ function wpbr_render_step_review($batch, $batch_id, $items, $candidates) {
 
     /* translators: %s is the singular label of the post type being matched, e.g. "product". */
     $matched_col = sprintf(__('Matched %s', 'wpbr-bulk-replace'), wpbr_post_type_label($batch->post_type));
+    // Shown by the filter script while one conflict group is isolated ("Show it / Show them"). Its words are filled in there, with the group's size.
+    echo "<p id=\"wpbr_isolate_live\" class=\"screen-reader-text\" role=\"status\" aria-live=\"polite\"></p>";
+    echo "<div id=\"wpbr_isolate_banner\" class=\"wpbr-isolate-banner\" role=\"region\" aria-label=\"" . esc_attr__('Conflict group', 'wpbr-bulk-replace') . "\" tabindex=\"-1\" data-type=\"" . esc_attr(wpbr_post_type_label($batch->post_type)) . "\" hidden>";
+    echo "<span id=\"wpbr_isolate_text\"></span>";
+    echo "<button type=\"button\" id=\"wpbr_isolate_off\" class=\"button\">" . esc_html__('Show all files again', 'wpbr-bulk-replace') . "</button>";
+    echo "</div>";
     echo "<table id=\"wpbr_active_table\" class=\"widefat striped wpbr-responsive-table\"><thead><tr>";
     echo "<td class=\"wpbr-check-col\"><input type=\"checkbox\" id=\"wpbr_check_all\" aria-label=\"" . esc_attr__('Select all rows', 'wpbr-bulk-replace') . "\"></td>";
     echo "<th scope=\"col\">" . esc_html__('Staged filename', 'wpbr-bulk-replace') . "</th>";
@@ -1766,6 +1799,35 @@ function wpbr_render_step_review($batch, $batch_id, $items, $candidates) {
     echo "var pageSizeSelect = document.getElementById('wpbr_page_size');";
     echo "if (pageSizeSelect) { pageSize = parseInt(pageSizeSelect.value, 10); }";
 
+    // One conflict group shown on its own ("Show it / Show them"). A filter like the chips: it lives in this script only, is not saved with them
+    // (a conflict should not follow a person back tomorrow), and is dropped when the group stops being a conflict.
+    echo "var isolate = '';";
+    echo "var isolateOpener = null;";
+    echo "function groupRows(){ return isolate ? Array.prototype.slice.call(document.querySelectorAll(\"#wpbr_active_table tbody tr[data-conflict-group='\" + isolate + \"']\")) : []; }";
+    // How many of the group's rows still compete for one post, by what is SAVED (a save updates data-status and data-post-id): skipped rows and
+    // rows moved to another post no longer count. Two or more is still a conflict.
+    echo "function stillConflicting(){";
+    echo "var by = {}, most = 0;";
+    echo "groupRows().forEach(function(r){ if (r.dataset.status === 'skip') return; var p = r.dataset.postId; by[p] = (by[p] || 0) + 1; if (by[p] > most) most = by[p]; });";
+    echo "return most;";
+    echo "}";
+    // Ends the isolation; the caller refreshes the table. `note` is announced (a screen reader is told the view changed back).
+    echo "function endIsolation(note){";
+    echo "if (!isolate) return null;";
+    echo "isolate = '';";
+    echo "document.querySelectorAll('tr.wpbr-conflict-lit').forEach(function(r){ r.classList.remove('wpbr-conflict-lit', 'wpbr-conflict-flash'); });";
+    echo "var op = isolateOpener; isolateOpener = null;";
+    echo "if (note) { window.wpbrSetLive(document.getElementById('wpbr_isolate_live'), note); }";
+    echo "return op;";
+    echo "}";
+    echo "function syncIsolate(){";
+    echo "var banner = document.getElementById('wpbr_isolate_banner');";
+    echo "if (isolate && stillConflicting() < 2) { endIsolation(L.isolateResolved); }";
+    echo "if (!banner) return;";
+    echo "if (!isolate) { banner.hidden = true; return; }";
+    echo "document.getElementById('wpbr_isolate_text').textContent = window.wpbrFmt(L.isolateBanner, groupRows().length, banner.dataset.type);";
+    echo "banner.hidden = false;";
+    echo "}";
     echo "function getActiveFilters(){";
     echo "var activeTiers = [];";
     echo "var activeStatuses = [];";
@@ -1779,11 +1841,13 @@ function wpbr_render_step_review($batch, $batch_id, $items, $candidates) {
     echo "if (chip.dataset.filterConflict) { conflictOnly = true; }";
     echo "});";
     echo "var matchGroupActive = (activeTiers.length > 0 || attachOnly || conflictOnly);";
-    echo "var anyActive = (matchGroupActive || activeStatuses.length > 0);";
-    echo "return { activeTiers: activeTiers, activeStatuses: activeStatuses, attachOnly: attachOnly, conflictOnly: conflictOnly, matchGroupActive: matchGroupActive, anyActive: anyActive };";
+    echo "var anyActive = (matchGroupActive || activeStatuses.length > 0 || !!isolate);";
+    echo "return { activeTiers: activeTiers, activeStatuses: activeStatuses, attachOnly: attachOnly, conflictOnly: conflictOnly, matchGroupActive: matchGroupActive, anyActive: anyActive, isolate: isolate };";
     echo "}";
 
     echo "function rowMatchesFilters(row, f){";
+    // An isolated group is exactly its rows, whatever the chips say (they keep their state and come back when the isolation ends).
+    echo "if (f.isolate) return row.dataset.conflictGroup === f.isolate;";
     echo "var skipActive = f.activeStatuses.indexOf('skip') !== -1;";
     echo "if (row.dataset.status === 'skip' && !skipActive) return false;";
     echo "var cf = window.wpbrCustomFilter;";
@@ -1838,21 +1902,25 @@ function wpbr_render_step_review($batch, $batch_id, $items, $candidates) {
     echo "}";
     echo "function refreshAll(){";
     echo "chips.forEach(function(c){ c.setAttribute('aria-pressed', c.classList.contains('active') ? 'true' : 'false'); });";
+    echo "syncIsolate();";
     echo "var f = getActiveFilters();";
     echo "clearBtn.style.display = f.anyActive ? 'inline-block' : 'none';";
     echo "refreshActiveTable(f);";
     echo "saveState();";
     echo "}";
-    echo "window.wpbrRefreshFilters = function(){ currentPage = 1; refreshAll(); };";
+    // Choosing a filter (a chip, or the custom filter) is a person moving on from the isolated group: back to the normal view with their choice.
+    echo "window.wpbrRefreshFilters = function(){ endIsolation(); currentPage = 1; refreshAll(); };";
 
     echo "chips.forEach(function(chip){";
     echo "chip.addEventListener('click', function(){";
+    echo "endIsolation();";
     echo "chip.classList.toggle('active');";
     echo "currentPage = 1;";
     echo "refreshAll();";
     echo "});";
     echo "});";
     echo "clearBtn.addEventListener('click', function(){";
+    echo "endIsolation(L.isolateOff);";
     echo "chips.forEach(function(chip){ chip.classList.remove('active'); });";
     echo "if (window.wpbrCustomFilter) { window.wpbrCustomFilter.selected = {}; }";
     echo "document.querySelectorAll('.wpbr-cf-field').forEach(function(cb){ cb.checked = false; });";
@@ -1895,26 +1963,24 @@ function wpbr_render_step_review($batch, $batch_id, $items, $candidates) {
     echo "var link = e.target.closest('.wpbr-show-conflict');";
     echo "if (!link) return;";
     echo "e.preventDefault();";
-    echo "var group = link.dataset.group;";
-    echo "var conflictChip = document.querySelector('.wpbr-filter-chip[data-filter-conflict]');";
-    echo "if (conflictChip && !conflictChip.classList.contains('active')) {";
-    echo "chips.forEach(function(c){ c.classList.remove('active'); });";
-    echo "conflictChip.classList.add('active');";
-    echo "}";
-    echo "pageSize = 99999;";
-    echo "if (pageSizeSelect) { pageSizeSelect.value = '99999'; }";
+    // Show it / Show them: the page shows only this group, through the same filter, paging and counter as everything else.
+    echo "isolate = link.dataset.group;";
+    echo "isolateOpener = link;";
     echo "currentPage = 1;";
     echo "refreshAll();";
-    echo "document.querySelectorAll('tr.wpbr-conflict-lit').forEach(function(r){ r.classList.remove('wpbr-conflict-lit'); });";
-    echo "var groupRows = document.querySelectorAll(\"tr[data-conflict-group='\" + group + \"']\");";
-    echo "groupRows.forEach(function(r){";
-    echo "r.classList.add('wpbr-conflict-lit');";
-    echo "r.classList.remove('wpbr-conflict-flash');";
-    echo "void r.offsetWidth;";
-    echo "r.classList.add('wpbr-conflict-flash');";
+    echo "var banner = document.getElementById('wpbr_isolate_banner');";
+    echo "if (banner && !banner.hidden) { banner.focus(); banner.scrollIntoView({block: 'start'}); }";
     echo "});";
-    echo "if (groupRows.length) { groupRows[0].scrollIntoView({behavior:'smooth', block:'center'}); }";
-    echo "});";
+    echo "var offBtn = document.getElementById('wpbr_isolate_off');";
+    echo "if (offBtn) { offBtn.addEventListener('click', function(){";
+    echo "var op = endIsolation(L.isolateOff);";
+    echo "currentPage = 1;";
+    echo "refreshAll();";
+    echo "var back = (op && document.contains(op)) ? op : document.getElementById('wpbr_active_table');";
+    echo "if (back) { if (!back.hasAttribute('tabindex') && back.tagName === 'TABLE') { back.setAttribute('tabindex', '-1'); } back.focus(); }";
+    echo "}); }";
+    // A save can end the conflict (a row skipped, or moved to another post): the review script calls this after saving, and the view drops back.
+    echo "window.wpbrAfterSave = function(){ if (isolate) { refreshAll(); } };";
 
     echo "})();";
     wpbr_inline_close();
@@ -2084,6 +2150,7 @@ function wpbr_render_step_review($batch, $batch_id, $items, $candidates) {
     echo "var hidden = document.createElement('input');";
     echo "hidden.type = 'hidden'; hidden.name = 'wpbr_sub'; hidden.value = 'combine_files';";
     echo "form.appendChild(hidden);";
+    echo "if (window.wpbrReviewSave && window.wpbrReviewSave.prepareSelectionPost) { window.wpbrReviewSave.prepareSelectionPost(); }";
     echo "form.submit();";
     echo "});";
     echo "})();";
@@ -2349,7 +2416,7 @@ function wpbr_resolve_destination($item, $batch) {
     }
     $desired = $item->rename_to ? $item->rename_to : $item->staged_filename;
     $upload_dir = wp_upload_dir();
-    return array('path' => $upload_dir['path'] . '/' . sanitize_file_name($desired), 'mode' => 'new');
+    return array('path' => $upload_dir['path'] . '/' . wpbr_clean_rename($desired), 'mode' => 'new');
 }
 
 /**
@@ -2514,6 +2581,44 @@ function wpbr_shared_destination_paths($batch, $all_items) {
  * @param array    $shared_paths From wpbr_shared_destination_paths().
  * @return bool
  */
+/**
+ * The file name the engine PLANS to write for a pending row, and why. A prediction, not a promise: WordPress may add a number at write time if the name is taken.
+ *
+ * It follows wpbr_process_one_item() and wpbr_process_first_time_attach() decision for decision, without writing anything:
+ *   - no file on record yet                      -> first-time attach: the rename if one was entered, else the naming template ("new");
+ *   - the file is shared with another selected row -> unshare: a new file named from the page by the naming template. A proposed rename is NOT used ("shared");
+ *   - an ordinary file and a different name entered -> that name, written beside it, the page repointed ("requested");
+ *   - otherwise                                     -> the file is replaced in place under the name it has ("keep").
+ *
+ * @param object     $item          The row.
+ * @param object     $batch         The batch.
+ * @param array|null $dest          wpbr_resolve_destination() for the row.
+ * @param array      $shared_paths  `shared_paths` from wpbr_detect_collisions().
+ * @param array      $all_items     The batch's rows (the engine only unshares when it has them).
+ * @return array{name:string,kind:string,overridden:string}|null null when nothing can be said (no matched post).
+ */
+function wpbr_planned_filename($item, $batch, $dest, $shared_paths, $all_items) {
+    if (!$item->matched_post_id || !$dest) return null;
+    $ext = strtolower(pathinfo($item->staged_filename, PATHINFO_EXTENSION));
+    $from_template = function () use ($item, $ext) {
+        $name = wpbr_apply_rename_template(wpbr_default_rename_template(), $item->matched_post_id, $item->staged_filename, $ext);
+        return $name ? $name : wpbr_clean_rename($item->staged_filename);
+    };
+    $asked = $item->rename_to ? wpbr_clean_rename($item->rename_to) : '';
+    if ($dest['mode'] === 'new') {
+        return $asked ? array('name' => $asked, 'kind' => 'requested', 'overridden' => '') : array('name' => $from_template(), 'kind' => 'title', 'overridden' => '');
+    }
+    if ($all_items && $shared_paths && wpbr_destination_shared_with_another_post($item, $batch, $shared_paths)) {
+        $name = $from_template();
+        return array('name' => $name, 'kind' => 'shared', 'overridden' => ($asked && $asked !== $name) ? $asked : '');
+    }
+    $existing = basename($dest['path']);
+    if ($dest['mode'] === 'overwrite' && $asked && $asked !== $existing) {
+        return array('name' => $asked, 'kind' => 'requested', 'overridden' => '');
+    }
+    return array('name' => $existing, 'kind' => 'keep', 'overridden' => '');
+}
+
 function wpbr_destination_shared_with_another_post($item, $batch, $shared_paths) {
     $mine = wpbr_resolve_destination($item, $batch);
     if (!$mine || !in_array($mine['mode'], array('overwrite','repair'), true)) return false;
@@ -2764,6 +2869,10 @@ function wpbr_review_js_l10n() {
         'filterByField'  => __('Filter by %s', 'wpbr-bulk-replace'),
         /* translators: %s is a number of selected rows. */
         'nSelected'      => __('%s selected', 'wpbr-bulk-replace'),
+        /* translators: 1: how many files are shown, 2: the singular label of a post type, e.g. "product". */
+        'isolateBanner'  => __('Showing only the %1$s files matched to the same %2$s. Fix or skip all but one, then save.', 'wpbr-bulk-replace'),
+        'isolateOff'     => __('Showing all files again.', 'wpbr-bulk-replace'),
+        'isolateResolved'=> __('That conflict is resolved. Showing all files again.', 'wpbr-bulk-replace'),
     );
 }
 
@@ -2809,6 +2918,11 @@ function wpbr_replace_js_l10n() {
         'showingOf'    => __('showing %1$s of %2$s', 'wpbr-bulk-replace'),
         /* translators: %s is a number of selected rows. */
         'nSelected'    => __('%s selected', 'wpbr-bulk-replace'),
+        /* translators: %s is a column name. */
+        'sortedAsc'    => __('Sorted by %s, A to Z.', 'wpbr-bulk-replace'),
+        /* translators: %s is a column name. */
+        'sortedDesc'   => __('Sorted by %s, Z to A.', 'wpbr-bulk-replace'),
+        'sortedOff'    => __('Original order restored.', 'wpbr-bulk-replace'),
         'showDetails'  => __('Show details', 'wpbr-bulk-replace'),
         'hideDetails'  => __('Hide details', 'wpbr-bulk-replace'),
         'leaveWarning' => __('A run is in progress. Files already done are saved, but the rest will stop.', 'wpbr-bulk-replace'),
@@ -2895,7 +3009,7 @@ function wpbr_replace_js_l10n() {
                 'labelN' => __('Delete Backups (%s)', 'wpbr-bulk-replace'),
                 /* translators: 1: how many of the selection this action applies to, 2: how many were selected. */
                 'hint' => __('%1$s of the %2$s selected are verified and still have a backup', 'wpbr-bulk-replace'),
-                'hintNone' => __('Mark rows verified before deleting their backups', 'wpbr-bulk-replace'),
+                'hintNone' => __('Backups can be deleted only for verified rows that still have one', 'wpbr-bulk-replace'),
                 /* translators: %s is a number of rows. */
                 'titleOne' => __('Deleting the backup for %s row', 'wpbr-bulk-replace'),
                 /* translators: %s is a number of rows. */
@@ -2982,6 +3096,38 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
         echo "</p></div>";
     }
 
+    // Two or more different pages planned to be written under the SAME file name in the same folder. Worked out from the planned names (so a shared file
+    // that is unshared into names from each page's title never counts), and never blocks: WordPress numbers the repeats at write time.
+    $plan_groups = array();
+    foreach ($items as $pi) {
+        if (!in_array($pi->status, array('matched', 'confirmed_new_attach'), true)) continue;
+        $pd = wpbr_resolve_destination($pi, $batch);
+        $pp = wpbr_planned_filename($pi, $batch, $pd, $collisions['shared_paths'], $items);
+        if (!$pp || $pp['kind'] === 'keep') continue;
+        $folder = ($pd && $pd['mode'] !== 'new') ? dirname($pd['path']) : wp_upload_dir()['path'];
+        $plan_groups[strtolower($folder . '/' . $pp['name'])][] = array('item' => $pi, 'name' => $pp['name']);
+    }
+    $plan_dupes = array();
+    foreach ($plan_groups as $g) {
+        $posts = array();
+        foreach ($g as $e) { $posts[(int) $e['item']->matched_post_id] = true; }
+        if (count($posts) > 1) $plan_dupes[] = $g;
+    }
+    if ($plan_dupes) {
+        echo "<div class=\"notice notice-warning wpbr-same-name-notice\" style=\"padding:12px 16px;\">";
+        echo "<p style=\"margin:0 0 6px;\"><strong>" . esc_html(sprintf(
+            /* translators: %s is a number of file names. */
+            _n('%s file name is planned for more than one page.', '%s file names are planned for more than one page.', count($plan_dupes), 'wpbr-bulk-replace'),
+            number_format_i18n(count($plan_dupes))
+        )) . "</strong> " . esc_html__('Nothing is overwritten: WordPress adds a number to the repeats. To give each page a name of its own, go back to Review & Resolve and use Bulk Rename with a template such as {title}.{ext}.', 'wpbr-bulk-replace') . "</p><ul style=\"margin:0 0 0 18px;list-style:disc;\">";
+        foreach (array_slice($plan_dupes, 0, 5) as $g) {
+            $names = array();
+            foreach (array_slice($g, 0, 6) as $e) { $names[] = $e['item']->staged_filename . ' → ' . ($e['item']->matched_post_title ? $e['item']->matched_post_title : '#' . (int) $e['item']->matched_post_id); }
+            echo "<li><code>" . esc_html($g[0]['name']) . "</code>: " . esc_html(implode('; ', $names)) . (count($g) > 6 ? esc_html(sprintf(' (+%d)', count($g) - 6)) : '') . "</li>";
+        }
+        echo "</ul></div>";
+    }
+
     wpbr_inline_open('style');
     echo ".wpbr-rep-toolbar{display:flex;gap:8px;align-items:center;background:#fff;border:1px solid #dcdcde;padding:10px 12px;margin:0 0 12px;position:sticky;top:32px;z-index:20;flex-wrap:wrap;}";
     echo ".wpbr-rep-count{font-size:13px;color:#50575e;}";
@@ -2991,6 +3137,17 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
     echo ".wpbr-view-post-icon,.wpbr-preview-icon{color:#787c82;text-decoration:none;}";
     echo ".wpbr-view-post-icon:hover,.wpbr-preview-icon:hover{color:#2271b1;}";
     echo ".wpbr-view-post-icon .dashicons,.wpbr-preview-icon .dashicons{font-size:16px;width:16px;height:16px;vertical-align:text-bottom;}";
+    echo ".wpbr-sort-btn{background:none;border:0;padding:0;margin:0;font:inherit;font-weight:600;color:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:4px;text-align:left;}";
+    echo ".wpbr-sort-btn:hover{color:#2271b1;}";
+    echo ".wpbr-sort-btn:focus-visible{outline:2px solid #2271b1;outline-offset:2px;border-radius:2px;}";
+    // A faint up-down mark on a sortable heading before anyone hovers; solid blue and a single arrow on the column in use.
+    echo ".wpbr-sort-arrow{display:inline-block;min-width:1em;color:#a7aaad;}";
+    echo ".wpbr-sort-arrow:before{content:'\\21C5';font-size:12px;}";
+    echo ".wpbr-sort-btn:hover .wpbr-sort-arrow{color:#2271b1;}";
+    echo "th[aria-sort='ascending'] .wpbr-sort-arrow,th[aria-sort='descending'] .wpbr-sort-arrow{color:#2271b1;font-weight:700;}";
+    echo "th[aria-sort='ascending'] .wpbr-sort-arrow:before{content:'\\25B2';font-size:10px;}";
+    echo "th[aria-sort='descending'] .wpbr-sort-arrow:before{content:'\\25BC';font-size:10px;}";
+
     echo ".wpbr-filter-chip{display:inline-flex;align-items:center;gap:6px;background:#fff;border:1px solid #dcdcde;border-radius:20px;padding:4px 12px 4px 8px;font-size:12px;font-family:inherit;line-height:1.6;margin:0;color:#3c434a;cursor:pointer;user-select:none;}";
     echo ".wpbr-filter-chip:focus-visible{outline:2px solid #2271b1;outline-offset:1px;}";
     echo ".wpbr-filter-chip.active{background:#2271b1;border-color:#2271b1;color:#fff;}";
@@ -3020,6 +3177,7 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
         __('Search filename or %s…', 'wpbr-bulk-replace'), wpbr_post_type_label($batch->post_type)))."\" style=\"margin-left:8px;width:260px;\">";
     echo "<button type=\"button\" id=\"wpbr_rep_custom_toggle\" class=\"button button-small\">" . esc_html__('Custom Filter', 'wpbr-bulk-replace') . "</button>";
     echo "<button type=\"button\" id=\"wpbr_rep_clear\" class=\"button button-small\" style=\"display:none;\">" . esc_html__('Clear', 'wpbr-bulk-replace') . "</button>";
+    echo "<span id=\"wpbr_sort_live\" class=\"screen-reader-text\" role=\"status\" aria-live=\"polite\"></span>";
     echo "<span class=\"wpbr-rep-count\" id=\"wpbr_rep_shown\" style=\"margin-left:auto;\"></span>";
     echo "</div>";
 
@@ -3080,15 +3238,16 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
     echo "<th scope=\"col\" class=\"wpbr-check-col\"><input type=\"checkbox\" id=\"wpbr_check_all_rep\" aria-label=\"" . esc_attr__('Select all rows', 'wpbr-bulk-replace') . "\"></th>";
     /* translators: %s is the singular label of the post type being matched. */
     $matched_col = sprintf(__('Matched %s', 'wpbr-bulk-replace'), wpbr_post_type_label($batch->post_type));
-    echo "<th scope=\"col\">" . esc_html__('Staged file', 'wpbr-bulk-replace') . "</th>";
-    echo "<th scope=\"col\">" . esc_html($matched_col) . "</th>";
+    echo "<th scope=\"col\" aria-sort=\"none\" data-sort-th=\"file\"><button type=\"button\" class=\"wpbr-sort-btn\" data-sort-key=\"file\" data-label=\"" . esc_attr__('Staged file', 'wpbr-bulk-replace') . "\">" . esc_html__('Staged file', 'wpbr-bulk-replace') . "<span class=\"wpbr-sort-arrow\" aria-hidden=\"true\"></span></button></th>";
+    echo "<th scope=\"col\" aria-sort=\"none\" data-sort-th=\"post\"><button type=\"button\" class=\"wpbr-sort-btn\" data-sort-key=\"post\" data-label=\"" . esc_attr($matched_col) . "\">" . esc_html($matched_col) . "<span class=\"wpbr-sort-arrow\" aria-hidden=\"true\"></span></button></th>";
     echo "<th scope=\"col\">" . esc_html__('Action', 'wpbr-bulk-replace') . "</th>";
-    echo "<th scope=\"col\">" . esc_html__('File', 'wpbr-bulk-replace') . "</th>";
+    echo "<th scope=\"col\" title=\"" . esc_attr__('The file name each row is planned to be written under. WordPress adds a number only if that name is already taken.', 'wpbr-bulk-replace') . "\">" . esc_html__('File', 'wpbr-bulk-replace') . "</th>";
     echo "<th scope=\"col\">" . esc_html__('When', 'wpbr-bulk-replace') . "</th>";
     echo "<th scope=\"col\">" . esc_html__('Backup', 'wpbr-bulk-replace') . "</th>";
     echo "</tr></thead><tbody>";
 
     $meta_keys = wpbr_split_meta_keys($batch->meta_key_name);
+    $row_no = 0;
     foreach ($rows as $it) {
         $dest = wpbr_resolve_destination($it, $batch);
         $mode = $dest ? $dest['mode'] : 'new';
@@ -3104,6 +3263,9 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
         echo "<tr data-stage=\"".esc_attr($stage)."\" data-mode=\"".esc_attr($mode)."\"";
         echo " data-ready=\"".($is_ready ? '1' : '0')."\" data-verified=\"".($is_verified ? '1' : '0')."\"";
         echo " data-rollback=\"".($can_rollback ? '1' : '0')."\"";
+        // Whether a backup is still on disk NOW (the same test the Backup column and Roll Back use). A cleaned-up row stays "verified" but has none.
+        echo " data-hasbackup=\"".($has_backup ? '1' : '0')."\"";
+        echo " data-orig=\"".(int) $row_no++."\" data-sort-file=\"".esc_attr($it->staged_filename)."\" data-sort-post=\"".esc_attr((string) $it->matched_post_title)."\"";
         echo " data-search=\"".esc_attr($hay)."\" data-post-id=\"".esc_attr($it->matched_post_id)."\">";
 
         echo "<td class=\"wpbr-check-col\"><input type=\"checkbox\" class=\"wpbr-rep-check\" value=\"".esc_attr($it->id)."\" aria-label=\"".esc_attr(wpbr_row_control_label(__('Select', 'wpbr-bulk-replace'), $it))."\"></td>";
@@ -3129,7 +3291,7 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
         echo "<td data-colname=\"Action\" data-label=\"".esc_attr__('Action', 'wpbr-bulk-replace')."\">";
         if ($is_ready) {
             if ($mode === 'overwrite') {
-                $want = $it->rename_to ? sanitize_file_name($it->rename_to) : '';
+                $want = $it->rename_to ? wpbr_clean_rename($it->rename_to) : '';
                 if ($want && $dest && $want !== basename($dest['path'])) {
                     $rename_note = sprintf(
                         /* translators: %s is the singular label of a post type, e.g. "product". */
@@ -3158,10 +3320,16 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
         echo "</td>";
 
         echo "<td data-colname=\"File\" data-label=\"".esc_attr__('File', 'wpbr-bulk-replace')."\" style=\"font-size:12px;\">";
-        if ($is_ready && $mode === 'overwrite' && $it->rename_to
-            && $dest && sanitize_file_name($it->rename_to) !== basename($dest['path'])) {
+        $plan = $is_ready ? wpbr_planned_filename($it, $batch, $dest, $collisions['shared_paths'], $items) : null;
+        if ($plan && $plan['kind'] !== 'keep' && $dest && $dest['mode'] !== 'new') {
+            // The name now on the site, struck through, and the name the engine plans to write instead.
             echo "<span style=\"color:#787c82;text-decoration:line-through;\">".esc_html(basename($dest['path']))."</span><br>";
-            echo esc_html(sanitize_file_name($it->rename_to));
+            echo "<span class=\"wpbr-planned-name\">".esc_html($plan['name'])."</span>";
+            if ($plan['kind'] === 'shared') {
+                echo "<br><span class=\"description\" style=\"font-size:11px;\" title=\"".esc_attr__('Several pages use this file, so each gets its own new file, named from the page. A proposed rename is not used.', 'wpbr-bulk-replace')."\">" . esc_html__('Own file, named from the page', 'wpbr-bulk-replace') . "</span>";
+            }
+        } elseif ($plan && $dest && $dest['mode'] === 'new') {
+            echo "<span class=\"wpbr-planned-name\">".esc_html($plan['name'])."</span>";
         } else {
             echo esc_html($dest ? basename($dest['path']) : __('(unknown)', 'wpbr-bulk-replace'));
         }
@@ -3184,11 +3352,12 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
         if ($is_ready) {
             echo "<span style=\"color:#787c82;\">&mdash;</span>";
         } elseif ($created) {
-            echo "<span style=\"color:#2271b1;\">" . esc_html__('Can undo', 'wpbr-bulk-replace') . "</span>";
+            // Nothing was overwritten, so there is no backup to keep or delete; rolling back removes the attachment instead.
+            echo "<span style=\"color:#787c82;\" title=\"" . esc_attr__('Nothing was overwritten, so there is no backup. Rolling back removes the file this plugin created.', 'wpbr-bulk-replace') . "\">" . esc_html__('No backup needed', 'wpbr-bulk-replace') . "</span>";
         } elseif ($has_backup) {
             echo "<a href=\"".esc_url(wpbr_preview_url($it->id, 'backup'))."\" target=\"_blank\" title=\"".esc_attr__('Open the backed-up previous version', 'wpbr-bulk-replace')."\">" . esc_html__('Backup kept', 'wpbr-bulk-replace') . "</a>";
         } else {
-            echo "<span style=\"color:#b32d2e;\">" . esc_html__('Deleted — cannot undo', 'wpbr-bulk-replace') . "</span>";
+            echo "<span style=\"color:#b32d2e;\" title=\"" . esc_attr__('The backup has been deleted, so the previous file cannot be restored.', 'wpbr-bulk-replace') . "\">" . esc_html__('Backup deleted', 'wpbr-bulk-replace') . "</span>";
         }
         echo "</td>";
 
@@ -3255,7 +3424,8 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
     echo "if (action === 'run')    return r.dataset.ready === '1';";
     echo "if (action === 'roll')   return r.dataset.ready === '0' && r.dataset.rollback === '1';";
     echo "if (action === 'verify') return r.dataset.ready === '0' && r.dataset.verified === '0';";
-    echo "if (action === 'delete') return r.dataset.verified === '1';";
+    // Verified AND a backup still on disk: a cleaned-up row stays verified but has nothing left to delete.
+    echo "if (action === 'delete') return r.dataset.verified === '1' && r.dataset.hasbackup === '1';";
     echo "return false; });";
     echo "}";
 
@@ -3324,11 +3494,61 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
     echo "clearBtn.style.display = active ? 'inline-block' : 'none';";
     echo "shown.textContent = active ? fmt(L.showingOf, visible, rows.length) : '';";
     echo "if (checkAll) checkAll.checked = false;";
+    echo "if (typeof anchor !== 'undefined') anchor = null;";
     echo "refreshButtons();";
     echo "saveFilterState();";
     echo "}";
 
     echo "rows.forEach(function(r){ var cb=r.querySelector('.wpbr-rep-check'); if (cb) cb.addEventListener('change', refreshButtons); });";
+    // Shift-click: tick one box, Shift-tick another, and every box between takes the second one's state. "Between" is the order on screen NOW
+    // (read from the page, so it follows sorting), among rows that are shown and boxes that are not disabled. The anchor is forgotten whenever
+    // the list is re-sorted or re-filtered, because it would no longer mean anything.
+    echo "var anchor = null;";
+    echo "function shownBoxes(){";
+    echo "return Array.prototype.slice.call(table.querySelectorAll('tbody tr')).filter(function(x){ return x.style.display !== 'none'; })";
+    echo ".map(function(x){ return x.querySelector('.wpbr-rep-check'); }).filter(function(c){ return c && !c.disabled; });";
+    echo "}";
+    echo "table.addEventListener('click', function(e){";
+    echo "var cb = e.target; if (!cb || !cb.classList || !cb.classList.contains('wpbr-rep-check')) return;";
+    echo "if (e.shiftKey && anchor && anchor !== cb && document.contains(anchor)) {";
+    echo "var list = shownBoxes(); var a = list.indexOf(anchor), b = list.indexOf(cb);";
+    echo "if (a !== -1 && b !== -1) {";
+    echo "var lo = Math.min(a, b), hi = Math.max(a, b);";
+    echo "for (var i = lo; i <= hi; i++) { list[i].checked = cb.checked; }";
+    echo "}";
+    echo "}";
+    echo "anchor = cb;";
+    echo "refreshButtons();";
+    echo "});";
+
+    echo "var sortState = { key: '', dir: '' };";
+    echo "var ths = Array.prototype.slice.call(table.querySelectorAll('th[data-sort-th]'));";
+    echo "var collator = (window.Intl && Intl.Collator) ? new Intl.Collator(undefined, { numeric: true, sensitivity: 'variant' }) : null;";
+    echo "function cmp(x, y){ return collator ? collator.compare(x, y) : (x < y ? -1 : (x > y ? 1 : 0)); }";
+    echo "function applySort(key, dir){";
+    echo "sortState = { key: key, dir: dir };";
+    echo "var body = table.querySelector('tbody');";
+    echo "var attr = key === 'post' ? 'sortPost' : 'sortFile';";
+    echo "var list = rows.slice().sort(function(r1, r2){";
+    echo "if (!key) return (+r1.dataset.orig) - (+r2.dataset.orig);";
+    // Z to A reverses the comparison, not the list, so rows that tie keep their original order in both directions.
+    echo "var c = cmp(r1.dataset[attr] || '', r2.dataset[attr] || '');";
+    echo "if (dir === 'desc') c = -c;";
+    echo "if (c === 0) c = (+r1.dataset.orig) - (+r2.dataset.orig);";
+    echo "return c; });";
+    echo "list.forEach(function(r){ body.appendChild(r); });";
+    echo "ths.forEach(function(th){ th.setAttribute('aria-sort', th.dataset.sortTh === key ? (dir === 'desc' ? 'descending' : 'ascending') : 'none'); });";
+    echo "anchor = null;";
+    echo "var live = document.getElementById('wpbr_sort_live');";
+    echo "if (live) { var nm = key ? table.querySelector('.wpbr-sort-btn[data-sort-key=\"' + key + '\"]').dataset.label : ''; live.textContent = key ? fmt(dir === 'desc' ? L.sortedDesc : L.sortedAsc, nm) : L.sortedOff; }";
+    echo "}";
+    // Each click on a heading: A to Z, then Z to A, then back to the original order.
+    echo "table.addEventListener('click', function(e){";
+    echo "var b = e.target.closest ? e.target.closest('.wpbr-sort-btn') : null; if (!b) return;";
+    echo "var k = b.dataset.sortKey;";
+    echo "if (sortState.key !== k) applySort(k, 'asc'); else if (sortState.dir === 'asc') applySort(k, 'desc'); else applySort('', '');";
+    echo "});";
+
     echo "if (checkAll) { checkAll.addEventListener('change', function(){";
     echo "rows.forEach(function(r){ var cb=r.querySelector('.wpbr-rep-check'); if (!cb) return;";
     echo "cb.checked = (r.style.display !== 'none') ? checkAll.checked : false; });";
@@ -3543,8 +3763,13 @@ function wpbr_rerun_matching_from_batch($batch_id) {
     wpbr_run_matching_core($batch_id, $batch->post_type, wpbr_split_meta_keys($batch->meta_key_name));
 }
 
-function wpbr_run_matching_core($batch_id, $post_type, $meta_keys) {
-    $counts = wpbr_match_batch_items($batch_id, $post_type, $meta_keys);
+/**
+ * The sentence that reports a matching run. One place, so the page notice and the Review screen's Refresh Matching say the same thing.
+ *
+ * @param array $counts What wpbr_match_batch_items() returned.
+ * @return string
+ */
+function wpbr_matching_run_message(array $counts) {
     $matched_count = $counts['matched'];
     $review_count = $counts['review'];
     $learned_count = $counts['learned'];
@@ -3571,7 +3796,26 @@ function wpbr_run_matching_core($batch_id, $post_type, $meta_keys) {
         );
     }
     $msg .= ' ' . __('Skipped and already-replaced items were also left untouched.', 'wpbr-bulk-replace');
-    echo "<div class=\"notice notice-success\"><p>".esc_html($msg)."</p></div>";
+    return $msg;
+}
+
+function wpbr_run_matching_core($batch_id, $post_type, $meta_keys) {
+    $counts = wpbr_match_batch_items($batch_id, $post_type, $meta_keys);
+    echo "<div class=\"notice notice-success\"><p>".esc_html(wpbr_matching_run_message($counts))."</p></div>";
+}
+
+/**
+ * Re-run matching for a batch and RETURN the result, for the Review screen's Refresh Matching (the form version above prints it).
+ *
+ * @param int $batch_id Batch id.
+ * @return array `ok` (bool) and `message` (plain text).
+ */
+function wpbr_rerun_matching_result($batch_id) {
+    $batch = wpbr_get_batch($batch_id);
+    if (!$batch || !$batch->post_type || !$batch->meta_key_name) {
+        return array('ok' => false, 'message' => __('This batch has no matching configuration yet. Set the post type and meta field on the Match step first.', 'wpbr-bulk-replace'));
+    }
+    return array('ok' => true, 'message' => wpbr_matching_run_message(wpbr_match_batch_items($batch_id, $batch->post_type, wpbr_split_meta_keys($batch->meta_key_name))));
 }
 
 function wpbr_export_batch_csv($batch_id) {
@@ -4339,18 +4583,84 @@ function wpbr_handle_skip_items($batch_id, $selected_ids) {
     )) . "</p></div>";
 }
 
+/**
+ * Load the Review screen's save script and give it what it needs: the endpoint, a nonce, this batch, the chunk size and every sentence it shows.
+ * The script saves only the rows a person changed, in small groups (see assets/wpbr-review-save.js and wpbr_review_save_rows()).
+ *
+ * @param int $batch_id The batch being reviewed.
+ */
+function wpbr_review_save_enqueue($batch_id) {
+    $labels = array(
+        /* translators: 1: rows saved so far, 2: rows to save. */
+        'saving'          => __('Saving changes: {0} of {1} rows', 'wpbr-bulk-replace'),
+        'savedOne'        => __('1 change saved.', 'wpbr-bulk-replace'),
+        /* translators: {0} is a number of rows. Keep {0}. */
+        'savedMany'       => __('{0} changes saved.', 'wpbr-bulk-replace'),
+        'nothing'         => __('Everything is already saved.', 'wpbr-bulk-replace'),
+        /* translators: 1: rows saved, 2: rows that had changes. */
+        'partial'         => __('Saved {0} of {1} rows.', 'wpbr-bulk-replace'),
+        'failed'          => __('The rest were not saved, and your changes are still on the page. Try again.', 'wpbr-bulk-replace'),
+        'network'         => __('The connection was lost, so the rest were not saved. Your changes are still on the page. Try again.', 'wpbr-bulk-replace'),
+        'retry'           => __('Retry', 'wpbr-bulk-replace'),
+        'reload'          => __('Reload page', 'wpbr-bulk-replace'),
+        /* translators: {0} is a number of rows. */
+        'changedElsewhere' => __('{0} changed somewhere else since this page opened, so they were left as they are. Reload to see them.', 'wpbr-bulk-replace'),
+        /* translators: {0} is a number of rows. */
+        'held'            => __('{0} are waiting for attention and cannot be edited here.', 'wpbr-bulk-replace'),
+        /* translators: {0} is a number of rows. */
+        'other'           => __('{0} could not be saved because a value was not allowed.', 'wpbr-bulk-replace'),
+        'rematching'      => __('Changes saved. Re-running matching…', 'wpbr-bulk-replace'),
+        /* translators: {0} is a number of rows. */
+        'templating'      => __('Applying the rename template: {0} rows so far', 'wpbr-bulk-replace'),
+        /* translators: {0} is a number of rows. */
+        'templated'       => __('Rename template applied to {0} matched rows.', 'wpbr-bulk-replace'),
+        'needTemplate'    => __('Enter a rename template first.', 'wpbr-bulk-replace'),
+        /* translators: %s is a file name. */
+        'rowDeleteTitle'  => __('Remove %s from this batch?', 'wpbr-bulk-replace'),
+        'rowDeleteBody'   => __('This removes only the staged copy and its row in this batch. Nothing on your site is changed. This cannot be undone.', 'wpbr-bulk-replace'),
+        'rowDeleteStop'   => __('Nothing was removed, because your other changes could not be saved first.', 'wpbr-bulk-replace'),
+        'rowDeleteOld'    => __('This browser is too old to remove a single file from its row. Tick the file and use Delete instead.', 'wpbr-bulk-replace'),
+        'rowDeleteNoConf' => __('Nothing was removed. Removing a file needs your confirmation, and the confirmation window did not open. Reload the page and try again.', 'wpbr-bulk-replace'),
+        'notConfirmed'    => __('Matching was not re-run. Re-running needs your confirmation, and the confirmation window did not open. Reload the page and try again.', 'wpbr-bulk-replace'),
+    );
+    wp_enqueue_script('wpbr-review-save', WPBR_PLUGIN_URL . 'assets/wpbr-review-save.js', array(), WPBR_VERSION, true);
+    wp_add_inline_script('wpbr-review-save', sprintf('window.wpbrReviewSave=%s;', wp_json_encode(array(
+        'nonce'   => wp_create_nonce('wpbr_review_save'),
+        'ajax'    => admin_url('admin-ajax.php'),
+        'batch'   => (string) (int) $batch_id,
+        'version' => WPBR_VERSION,
+        'chunk'   => 50,
+        'labels'  => $labels,
+    ), JSON_HEX_TAG)), 'before');
+}
+
 function wpbr_handle_save_review($batch_id) {
     check_admin_referer('wpbr_save_review');
     if (!current_user_can('manage_options')) wp_die(esc_html__('You are not allowed to do that.', 'wpbr-bulk-replace'), '', array('response' => 403));
     global $wpdb;
     $wpbr_sub = isset($_POST['wpbr_sub']) ? sanitize_key(wp_unslash($_POST['wpbr_sub'])) : '';
     $selected_ids = isset($_POST['item_ids']) ? array_map('intval', (array) $_POST['item_ids']) : array();
+    // The Review screen sends the ticked rows as one comma-separated field and their count (see wpbr-review-save.js), because one field
+    // per ticked row ran into max_input_vars. The list is cleaned to ids, and the action is refused unless it matches the count: a
+    // selection that arrives short must never be acted on as if it were the whole selection.
+    $selection_problem = false;
+    if (isset($_POST['wpbr_item_ids_csv'])) {
+        $csv = sanitize_text_field(wp_unslash($_POST['wpbr_item_ids_csv']));
+        $selected_ids = $csv === '' ? array() : array_map('intval', explode(',', $csv));
+        $selected_ids = wpbr_clean_ids($selected_ids);
+        $sent_count   = isset($_POST['wpbr_selected_count']) ? intval($_POST['wpbr_selected_count']) : -1;
+        $selection_problem = ($sent_count !== count($selected_ids));
+    }
     // Delete and Refresh Matching are asked about in the page (admin-dialog.php), and the dialog's Confirm is the only thing that
     // sends this field, naming the action it confirmed. It is checked here, not just in the browser: if the dialog's script
     // did not run (an error earlier on the page, a blocked or cached-stale file), the button is a plain submit button, and a
     // plain submit must not delete or re-match.
     $confirmed = isset($_POST['wpbr_confirmed']) && sanitize_key(wp_unslash($_POST['wpbr_confirmed'])) === $wpbr_sub;
 
+    if ($selection_problem && in_array($wpbr_sub, array('combine_files', 'confirm_new_attach_bulk', 'delete_selected', 'skip_selected'), true)) {
+        echo "<div class=\"notice notice-error\"><p><strong>" . esc_html__('Nothing was changed.', 'wpbr-bulk-replace') . "</strong> " . esc_html__('The list of selected rows did not arrive intact. Reload the page and try again.', 'wpbr-bulk-replace') . "</p></div>";
+        return;
+    }
     if (wpbr_combine_enabled() && $wpbr_sub === 'combine_files') {
         $combine_order = isset($_POST['combine_order']) ? sanitize_text_field(wp_unslash($_POST['combine_order'])) : '';
         wpbr_handle_combine_files($batch_id, $selected_ids, $combine_order);
@@ -4378,27 +4688,15 @@ function wpbr_handle_save_review($batch_id) {
 
     $expected = isset($_POST['expected_rows']) ? intval($_POST['expected_rows']) : 0;
     if ($expected > 0 && count($post_ids) < $expected) {
-        $limit = (int) ini_get('max_input_vars');
         echo "<div class=\"notice notice-error\"><p><strong>" . esc_html__('Nothing was saved.', 'wpbr-bulk-replace') . "</strong> " . esc_html(sprintf(
             /* translators: 1: how many rows arrived, 2: how many were expected. */
-            __('The browser sent data for only %1$s of %2$s rows, which means PHP truncated the submission before it arrived. Saving a partial form could have quietly overwritten rows with blank values, so the save was canceled.', 'wpbr-bulk-replace'),
+            __('The browser sent data for only %1$s of %2$s rows, so the save was canceled rather than risk overwriting rows with blank values.', 'wpbr-bulk-replace'),
             number_format_i18n(count($post_ids)),
             number_format_i18n($expected)
         )) . "</p>";
-        $limit_note = $limit
-            ? sprintf(
-                /* translators: %s is the current max_input_vars value. */
-                __('(currently %s)', 'wpbr-bulk-replace'),
-                number_format_i18n($limit)
-            )
-            : '';
-        echo "<p>" . wp_kses_post(sprintf(
-            /* translators: 1: "(currently 1,000)", or empty when PHP does not report a limit, 2: an approximate number of form fields. max_input_vars and php.ini are literal names and stay untranslated. */
-            __('This is PHP&#8217;s <code>max_input_vars</code> limit %1$s being exceeded: this batch submits roughly %2$s fields. Ask your server admin to raise <code>max_input_vars</code> to 5000 &mdash; it is a one-line php.ini change and costs nothing.', 'wpbr-bulk-replace'),
-            esc_html($limit_note),
-            esc_html(number_format_i18n($expected * 4))
-        )) . "</p>";
-        echo "<p class=\"description\">" . wp_kses_post(__('Changing <strong>Rows per page</strong> won\'t help: rows hidden by paging and filtering are still part of the form and still get submitted.', 'wpbr-bulk-replace')) . "</p></div>";
+        // The Review screen now sends only the rows that changed, a few at a time, so this is not something a person fixes in PHP. It means the
+        // page that sent the form is out of date (an old copy kept by the browser), or something else posted the whole form.
+        echo "<p>" . esc_html__('Reload this page (Ctrl+F5 or Cmd+Shift+R if it looks unchanged) and press Save Changes again. Your changes are saved a few rows at a time, so the size of the batch does not matter.', 'wpbr-bulk-replace') . "</p></div>";
         return;
     }
     $statuses = isset($_POST['status']) ? array_map('sanitize_text_field', (array) wp_unslash($_POST['status'])) : array();

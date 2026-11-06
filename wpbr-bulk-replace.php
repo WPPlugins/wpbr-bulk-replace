@@ -3,7 +3,7 @@
  * Plugin Name:       WPBR Bulk Replace
  * Plugin URI:        https://wpbulkreplace.com/
  * Description:       The WordPress.org edition of WP Bulk Replace: match files to your posts, review every pairing, then back up and replace attachments in bulk.
- * Version:           1.3.0
+ * Version:           1.4.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Bohdan Smaha

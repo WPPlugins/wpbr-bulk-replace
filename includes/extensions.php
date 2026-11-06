@@ -36,6 +36,16 @@ if (!defined('ABSPATH')) exit;
 define('WPBR_EXTENSION_API', 2);
 
 /**
+ * That this release has the admin navigation contract: the `wpbr_admin_menu_primary` action (the first submenu slot, above Batches) and the
+ * `wpbr_admin_header_tools` filter (the page header's right edge), both with exactly the meaning docs/EXTENDING.md gives them.
+ *
+ * A capability marker, not a version: an add-on that needs either hook checks `defined('WPBR_ADMIN_NAV_API') && WPBR_ADMIN_NAV_API >= 1`
+ * and, without it, registers nothing of its own and says Free must be updated. Any change that removes or weakens either hook bumps the value;
+ * additive changes keep it. It does not bump WPBR_EXTENSION_API.
+ */
+define('WPBR_ADMIN_NAV_API', 1);
+
+/**
  * That this release announces a match being cleared.
  *
  * A CAPABILITY MARKER RATHER THAN AN API BUMP, which is what docs/EXTENDING.md

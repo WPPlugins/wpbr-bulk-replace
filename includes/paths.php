@@ -1258,3 +1258,44 @@ function wpbr_files_are_identical($a, $b) {
 
     return md5_file($a) === md5_file($b);
 }
+
+/**
+ * Every kind of dash a program title can carry, as plain hyphens.
+ *
+ * Hyphen, non-breaking hyphen, figure dash, en dash, em dash, horizontal bar, minus sign and soft hyphen, as characters and as the HTML entities that
+ * stand for them. WordPress turns an en or em dash into a hyphen only when it sanitizes a file name, which is AFTER anything that collapses repeated
+ * hyphens has run, so they have to become hyphens first.
+ *
+ * @param string $s Text.
+ * @return string
+ */
+function wpbr_dashes_to_hyphens($s) {
+    $dashes = array("\xe2\x80\x90", "\xe2\x80\x91", "\xe2\x80\x92", "\xe2\x80\x93", "\xe2\x80\x94", "\xe2\x80\x95", "\xe2\x88\x92", "\xc2\xad");
+    $s = str_replace($dashes, '-', (string) $s);
+    $s = html_entity_decode($s, ENT_QUOTES, 'UTF-8');   // &ndash; &mdash; &#8211; and the rest arrive as characters
+    return str_replace($dashes, '-', $s);
+}
+
+/**
+ * A file name with at most one hyphen in a row, and none at the front or just before the extension.
+ *
+ * Run it on a name that has already been through sanitize_file_name(). A single hyphen inside a word (K-12, Not-for-Profit) is left alone.
+ *
+ * @param string $name File name.
+ * @return string
+ */
+function wpbr_collapse_filename_hyphens($name) {
+    $name = preg_replace('/-{2,}/', '-', (string) $name);
+    $name = preg_replace('/-+(\.[^.]*)$/', '$1', $name);
+    return ltrim($name, '-');
+}
+
+/**
+ * A file name as a person's rename is stored: dashes made plain, sanitized by WordPress, repeated hyphens collapsed.
+ *
+ * @param string $name File name as typed or generated.
+ * @return string
+ */
+function wpbr_clean_rename($name) {
+    return wpbr_collapse_filename_hyphens(sanitize_file_name(wpbr_dashes_to_hyphens($name)));
+}

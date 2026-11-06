@@ -4,7 +4,7 @@ Tags: pdf, documents, media, bulk replace, custom fields
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.3.0
+Stable tag: 1.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -195,6 +195,22 @@ Privately, never in the support forum: email hello@wpbulkreplace.com with "Secur
 
 == Changelog ==
 
+= 1.4.0 =
+* New: Review saves only the rows you changed, a few dozen at a time, with progress beside the button. A batch of any size now saves without raising PHP's max_input_vars.
+* New: if the connection drops part-way, what was saved stays saved, your other edits stay on the page, and Retry sends only the rest.
+* Changed: Refresh Matching and Bulk Rename save your changes first, then run on the server, instead of posting every row.
+* Changed: the message for a truncated old-style submission no longer asks you to change a PHP setting.
+* New: Show it / Show them on a conflicting match now shows only that group of files, with a banner and a button to see every file again. It also ends by itself once the conflict is fixed and saved.
+* New: a trash button on each file row removes just that file from the batch, after one confirmation that names the file. Your other unsaved edits are saved first; your site's media and content are not touched.
+* Changed: corrections you make in Review (a note, a status, a file name, a cleared match) are kept when you press Refresh Matching; only automatic suggestions are recalculated.
+* Changed: Skip, Delete, Confirm New Attachments and Combine now work on any number of selected files.
+* Changed: saving your Review changes adds one line to the Activity Log with how many rows were saved.
+* New: on Backup & Replace, click the Staged file or matched-post heading to sort (A to Z, Z to A, original order), and Shift-click a second checkbox to select every shown row in between.
+* Fixed: Delete Backups stayed available after the backups had been cleaned up; it now needs a verified row that still has a backup, and says so when it is unavailable.
+* Fixed: Roll Back refused a file the plugin had created once its backups had been cleaned up, although that file never needed a backup. The Backup column now reads No backup needed, Backup kept or Backup deleted.
+* Changed: the sortable headings show a faint up-down mark before anyone clicks them.
+* Fixed: file names made from a title with a long dash (for example "Psychology – Clinical") no longer contain a run of hyphens; a name with repeated hyphens is tidied when its row is saved.
+
 = 1.3.0 =
 * Settings are now organised into tabs, with every option you already had kept where it was saved: your settings carry over unchanged.
 * The Match step runs on the same matching routine the optional add-ons use (engine services contract 2), so a batch matched for you by an add-on gets exactly the result the Match step would give. Nothing changes in how you match on screen, and rows you set by hand stay protected.
@@ -222,6 +238,9 @@ Privately, never in the support forum: email hello@wpbulkreplace.com with "Secur
 * Deleting the plugin from the Plugins screen completes without error.
 
 == Upgrade Notice ==
+
+= 1.4.0 =
+Large Review batches now save reliably: only changed rows are sent, in small groups, with progress and a Retry. No settings to change.
 
 = 1.3.0 =
 Adds tabbed Settings, a shared matching routine for the optional add-ons, and a small database update (3.1) that runs by itself. Your batches, backups and settings carry over.

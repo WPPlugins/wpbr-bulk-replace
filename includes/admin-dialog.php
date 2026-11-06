@@ -132,6 +132,8 @@ function wpbr_dialog_support_print() {
     mark.value = btn.value || '';
     if (form.requestSubmit) { form.requestSubmit(btn); mark.value = ''; return; }
     if (btn.name) { var h = document.createElement('input'); h.type = 'hidden'; h.name = btn.name; h.value = btn.value; form.appendChild(h); }
+    /* An old browser without requestSubmit: the Review screen still gets to cut the post down to the ticked rows (see wpbr-review-save.js). */
+    if (window.wpbrReviewSave && window.wpbrReviewSave.prepareSelectionPost && btn.value === 'delete_selected') { window.wpbrReviewSave.prepareSelectionPost(); }
     form.submit();
   });
   document.addEventListener('click', function(e){
@@ -142,7 +144,8 @@ function wpbr_dialog_support_print() {
     titleEl.textContent = btn.getAttribute('data-wpbr-confirm-title') || '';
     bodyEl.textContent = btn.getAttribute('data-wpbr-confirm') || '';
     okBtn.textContent = btn.getAttribute('data-wpbr-confirm-label') || '';
-    show(overlay, { opener: btn, initial: cancelBtn, cancel: cancel });
+    /* A button that stands in for another control (a hidden one pressed from a row icon) names that control, so focus goes back to what the person used. */
+    show(overlay, { opener: btn.wpbrOpener || btn, initial: cancelBtn, cancel: cancel });
   });
 })();
     <?php
