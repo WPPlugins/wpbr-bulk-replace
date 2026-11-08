@@ -42,7 +42,7 @@ define('WPBR_PLUGIN_URL', plugin_dir_url(WPBRDIR_PLUGIN_FILE));
  * at runtime means `get_plugin_data()`, which is admin-only and reads the file
  * on every load. `tests/PackagingTest.php` asserts the two agree.
  */
-define('WPBR_VERSION', '1.4.0');
+define('WPBR_VERSION', '1.4.1');
 
 define('WPBR_DB_VERSION', '3.1');
 // Bump to re-run directory hardening on every existing install.

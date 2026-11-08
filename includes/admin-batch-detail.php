@@ -1193,6 +1193,13 @@ function wpbr_render_step_review($batch, $batch_id, $items, $candidates) {
     echo ".wpbr-preview-icon{color:#787c82;text-decoration:none;vertical-align:middle;display:inline-flex;}";
     echo ".wpbr-preview-icon:hover{color:#2271b1;}";
     echo ".wpbr-preview-icon .dashicons{font-size:16px;width:16px;height:16px;}";
+    // A ticked row: a soft blue tint across the row and an accent on its left edge. Drawn from the checkbox state by the screen's single refresh function, never stored
+    // separately. The tint sits on the cells, so text, warnings and status marks stay as they are; a row being pointed out by "Show it" keeps its own highlight.
+    echo "table.widefat tbody tr.wpbr-row-selected:not(.wpbr-conflict-lit) > td{background-color:#e6f0fa !important;}";
+    // The first cell's inset shadow is already the match-confidence stripe (wpbr-admin.css); the selection accent is a background bar beside it, so both show.
+    echo "table.widefat tbody tr.wpbr-row-selected > td:first-child{background-image:linear-gradient(#2271b1,#2271b1);background-size:3px 100%;background-position:4px 0;background-repeat:no-repeat;}";
+    echo "@media screen and (max-width: 782px){table.widefat tbody tr.wpbr-row-selected{box-shadow:inset 3px 0 0 #2271b1;}table.widefat tbody tr.wpbr-row-selected > td:first-child{background-image:none;}}";
+    echo "@media (forced-colors: active){table.widefat tbody tr.wpbr-row-selected > td:first-child{border-left:3px solid Highlight;}}";
     echo ".wpbr-row-delete{background:none;border:0;padding:4px;margin:0 0 0 2px;min-width:28px;min-height:28px;cursor:pointer;color:#a7aaad;vertical-align:middle;line-height:1;border-radius:3px;}";
     echo ".wpbr-row-delete:hover:not(:disabled){color:#b32d2e;}";
     echo ".wpbr-row-delete:focus-visible{outline:2px solid #2271b1;outline-offset:1px;color:#b32d2e;}";
@@ -2173,6 +2180,8 @@ function wpbr_render_step_review($batch, $batch_id, $items, $candidates) {
     echo "var bulkActions = document.getElementById('wpbr_bulk_actions');";
     echo "if (bulkActions) { bulkActions.style.display = checked.length > 0 ? 'flex' : 'none'; }";
     echo "window.wpbrSetLive(countLabel, window.wpbrFmt(L.nSelected, checked.length));";
+    // The row tint follows the checkbox, set here and nowhere else.
+    echo "Array.prototype.forEach.call(checks, function(c){ var tr = c.closest('tr'); if (tr) { tr.classList.toggle('wpbr-row-selected', c.checked); } });";
     echo "if (btnCombine) {";
     echo "var allPdf = checked.length > 0 && checked.every(function(c){ return c.dataset.ext === 'pdf'; });";
     echo "btnCombine.disabled = !(checked.length >= 2 && allPdf);";
@@ -2617,6 +2626,104 @@ function wpbr_planned_filename($item, $batch, $dest, $shared_paths, $all_items) 
         return array('name' => $asked, 'kind' => 'requested', 'overridden' => '');
     }
     return array('name' => $existing, 'kind' => 'keep', 'overridden' => '');
+}
+
+/**
+ * What each pending row will probably be written as, once names already taken are accounted for, in the order the rows are listed.
+ *
+ * wpbr_planned_filename() says which name a row asks for. WordPress then gives a repeat a number ("name-1.pdf") instead of overwriting an unrelated file, so
+ * the name that is written depends on what is in the folder when the file is saved and on the rows saved before this one. This estimates that, without writing:
+ * `occupied` is a file of that name already on disk that this row does not own, `repeat` is a name an earlier row in the batch has already claimed.
+ * A row that replaces its own file in place (kind "keep") claims nothing new and never gets a number.
+ *
+ * It is an estimate, never a promise: another request can take a name first, and wp_unique_filename() also looks at generated image sizes and
+ * extension case, which are not modelled (`approx` is set for images). When no free number is found within the limit, `exhausted` is true and
+ * `final` is '' - callers must say that WordPress will choose the name, and must not show the requested name as the result.
+ *
+ * Cost: each folder is listed once and each (folder, name) series resumes where the last row stopped, so n rows sharing one name cost O(n) set lookups
+ * and one directory listing, not n * n file_exists() calls. $stats (optional) receives `scans` (directory listings), `lookups` (name checks) and
+ * `files_probed` (file_exists() calls, only when a folder cannot be listed).
+ *
+ * @param array|null $stats Out: array{scans:int,lookups:int,files_probed:int}.
+ * @return array<int,array{name:string,final:string,kind:string,overridden:string,occupied:bool,repeat:bool,exhausted:bool,approx:bool}> keyed by item id
+ */
+function wpbr_plan_allocations($items, $batch, $shared_paths, &$stats = null) {
+    $out     = array();
+    $taken   = array();   // lowercase full path => true, claimed by an earlier row of this batch
+    $listing = array();   // folder => array(lowercase name => true) read once, or false when it cannot be listed
+    $resume  = array();   // folder|base|ext => first number not yet known to be taken
+    $stats   = array('scans' => 0, 'lookups' => 0, 'files_probed' => 0);
+    $uploads = wp_upload_dir();
+    /**
+     * The most numbers tried for one name before the preview gives up and says WordPress will choose.
+     *
+     * @param int $max Default 10000.
+     */
+    $max = max(1, (int) apply_filters('wpbr_plan_max_number', 10000));
+
+    $on_disk = function ($folder, $cand) use (&$listing, &$stats) {
+        $stats['lookups']++;
+        if (!isset($listing[$folder])) {
+            $stats['scans']++;
+            $names = is_dir($folder) ? scandir($folder) : array();
+            $listing[$folder] = false;
+            if (is_array($names)) {
+                $listing[$folder] = array();
+                foreach ($names as $nm) $listing[$folder][strtolower($nm)] = true;
+            }
+        }
+        if ($listing[$folder] === false) {
+            $stats['files_probed']++;
+            return file_exists(trailingslashit($folder) . $cand);
+        }
+        return isset($listing[$folder][strtolower($cand)]);
+    };
+
+    foreach ($items as $pi) {
+        if (!in_array($pi->status, array('matched', 'confirmed_new_attach'), true)) continue;
+        $pd = wpbr_resolve_destination($pi, $batch);
+        $pp = wpbr_planned_filename($pi, $batch, $pd, $shared_paths, $items);
+        if (!$pp) continue;
+        $flags = array('exhausted' => false, 'approx' => false);
+        if ($pp['kind'] === 'keep') {
+            if ($pd) $taken[strtolower($pd['path'])] = true;
+            $out[$pi->id] = $pp + array('final' => $pp['name'], 'occupied' => false, 'repeat' => false) + $flags;
+            continue;
+        }
+        // A rename beside an existing file is written next to it; everything else (a new attachment, an unshared copy) goes to the current uploads folder.
+        $folder = untrailingslashit(($pp['kind'] === 'requested' && $pd && $pd['mode'] !== 'new') ? dirname($pd['path']) : $uploads['path']);
+        $info   = pathinfo($pp['name']);
+        $base   = isset($info['filename']) ? $info['filename'] : $pp['name'];
+        $ext    = isset($info['extension']) ? '.' . $info['extension'] : '';
+        $mime   = wp_check_filetype($pp['name']);
+        $flags['approx'] = !empty($mime['type']) && strpos($mime['type'], 'image/') === 0;
+        $occupied = false;
+        $repeat   = false;
+        $final    = '';
+        $series   = $folder . '|' . strtolower($base) . '|' . strtolower($ext);
+        $busy     = function ($cand) use ($folder, &$taken, $on_disk) {
+            return $on_disk($folder, $cand) || isset($taken[strtolower($folder . '/' . $cand)]);
+        };
+        if ($busy($pp['name'])) {
+            $occupied = $on_disk($folder, $pp['name']);
+            $repeat   = !$occupied;
+            // Number 1 upward, resuming where the previous row with this name stopped (everything before it is already taken).
+            for ($n = isset($resume[$series]) ? $resume[$series] : 1; $n <= $max; $n++) {
+                $cand = $base . '-' . $n . $ext;
+                if (!$busy($cand)) { $final = $cand; $resume[$series] = $n + 1; break; }
+            }
+            if ($final === '') $resume[$series] = $max + 1;
+        } else {
+            $final = $pp['name'];
+        }
+        if ($final === '') {
+            $flags['exhausted'] = true;
+        } else {
+            $taken[strtolower($folder . '/' . $final)] = true;
+        }
+        $out[$pi->id] = $pp + array('final' => $final, 'occupied' => $occupied, 'repeat' => $repeat) + $flags;
+    }
+    return $out;
 }
 
 function wpbr_destination_shared_with_another_post($item, $batch, $shared_paths) {
@@ -3068,7 +3175,7 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
     }
 
     $n_pending_replace = 0; $n_pending_new = 0;
-    $n_replaced = 0; $n_attached = 0; $n_verified = 0;
+    $n_replaced = 0; $n_attached = 0; $n_verified = 0; $n_unverified = 0;
     foreach ($rows as $it) {
         $ready = in_array($it->status, array('matched','confirmed_new_attach'), true);
         $d = wpbr_resolve_destination($it, $batch);
@@ -3076,8 +3183,8 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
         if ($ready) {
             if ($is_overwrite) $n_pending_replace++; else $n_pending_new++;
         } else {
-            if ($it->created_attachment_id) $n_attached++; else $n_replaced++;
-            if (in_array($it->status, array('verified','cleaned_up'), true)) $n_verified++;
+            if ($it->created_attachment_id && empty($it->backup_path)) $n_attached++; else $n_replaced++;
+            if (in_array($it->status, array('verified','cleaned_up'), true)) $n_verified++; else $n_unverified++;   // processed and not yet marked verified
         }
     }
 
@@ -3096,35 +3203,26 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
         echo "</p></div>";
     }
 
-    // Two or more different pages planned to be written under the SAME file name in the same folder. Worked out from the planned names (so a shared file
-    // that is unshared into names from each page's title never counts), and never blocks: WordPress numbers the repeats at write time.
-    $plan_groups = array();
+    // Names that will get a number because they are already in use: by an unrelated file in the folder, or by an earlier row in this batch. Worked out from the
+    // names the engine will actually plan (an old file shared by several pages is unshared into names from each page, so it never counts), and it never blocks:
+    // WordPress numbers the repeat and the existing file is not touched.
+    $allocs   = wpbr_plan_allocations($items, $batch, $collisions['shared_paths']);
+    $numbered = array();
     foreach ($items as $pi) {
-        if (!in_array($pi->status, array('matched', 'confirmed_new_attach'), true)) continue;
-        $pd = wpbr_resolve_destination($pi, $batch);
-        $pp = wpbr_planned_filename($pi, $batch, $pd, $collisions['shared_paths'], $items);
-        if (!$pp || $pp['kind'] === 'keep') continue;
-        $folder = ($pd && $pd['mode'] !== 'new') ? dirname($pd['path']) : wp_upload_dir()['path'];
-        $plan_groups[strtolower($folder . '/' . $pp['name'])][] = array('item' => $pi, 'name' => $pp['name']);
+        if (isset($allocs[$pi->id]) && $allocs[$pi->id]['final'] !== $allocs[$pi->id]['name']) $numbered[] = $pi;
     }
-    $plan_dupes = array();
-    foreach ($plan_groups as $g) {
-        $posts = array();
-        foreach ($g as $e) { $posts[(int) $e['item']->matched_post_id] = true; }
-        if (count($posts) > 1) $plan_dupes[] = $g;
-    }
-    if ($plan_dupes) {
+    if ($numbered) {
         echo "<div class=\"notice notice-warning wpbr-same-name-notice\" style=\"padding:12px 16px;\">";
         echo "<p style=\"margin:0 0 6px;\"><strong>" . esc_html(sprintf(
-            /* translators: %s is a number of file names. */
-            _n('%s file name is planned for more than one page.', '%s file names are planned for more than one page.', count($plan_dupes), 'wpbr-bulk-replace'),
-            number_format_i18n(count($plan_dupes))
-        )) . "</strong> " . esc_html__('Nothing is overwritten: WordPress adds a number to the repeats. To give each page a name of its own, go back to Review & Resolve and use Bulk Rename with a template such as {title}.{ext}.', 'wpbr-bulk-replace') . "</p><ul style=\"margin:0 0 0 18px;list-style:disc;\">";
-        foreach (array_slice($plan_dupes, 0, 5) as $g) {
-            $names = array();
-            foreach (array_slice($g, 0, 6) as $e) { $names[] = $e['item']->staged_filename . ' → ' . ($e['item']->matched_post_title ? $e['item']->matched_post_title : '#' . (int) $e['item']->matched_post_id); }
-            echo "<li><code>" . esc_html($g[0]['name']) . "</code>: " . esc_html(implode('; ', $names)) . (count($g) > 6 ? esc_html(sprintf(' (+%d)', count($g) - 6)) : '') . "</li>";
+            /* translators: %s is a number of files. */
+            _n('%s file will be saved with a number added to its name.', '%s files will be saved with a number added to their names.', count($numbered), 'wpbr-bulk-replace'),
+            number_format_i18n(count($numbered))
+        )) . "</strong> " . esc_html__('Each name is already in use, by a file in the folder or by another row in this batch. Nothing is overwritten: the existing file is left as it is. The numbers shown are what is expected now; WordPress picks the final one when each file is saved. To choose the names yourself, go back to Review & Resolve and use Bulk Rename, for example {title}.{ext}.', 'wpbr-bulk-replace') . "</p><ul style=\"margin:0 0 0 18px;list-style:disc;\">";
+        foreach (array_slice($numbered, 0, 5) as $pi) {
+            $al = $allocs[$pi->id];
+            echo "<li><code>" . esc_html($al['name']) . "</code> &rarr; " . ($al['exhausted'] ? esc_html__('a free name chosen when it is saved', 'wpbr-bulk-replace') : "<code>" . esc_html($al['final']) . "</code>") . " (" . esc_html($pi->staged_filename . ' → ' . ($pi->matched_post_title ? $pi->matched_post_title : '#' . (int) $pi->matched_post_id)) . ")</li>";
         }
+        if (count($numbered) > 5) echo "<li>" . esc_html(sprintf(/* translators: %d is a number of files. */ __('and %d more', 'wpbr-bulk-replace'), count($numbered) - 5)) . "</li>";
         echo "</ul></div>";
     }
 
@@ -3137,6 +3235,13 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
     echo ".wpbr-view-post-icon,.wpbr-preview-icon{color:#787c82;text-decoration:none;}";
     echo ".wpbr-view-post-icon:hover,.wpbr-preview-icon:hover{color:#2271b1;}";
     echo ".wpbr-view-post-icon .dashicons,.wpbr-preview-icon .dashicons{font-size:16px;width:16px;height:16px;vertical-align:text-bottom;}";
+    // A ticked row: a soft blue tint across the row and an accent on its left edge. Drawn from the checkbox state by the screen's single refresh function, never stored
+    // separately. The tint sits on the cells, so text, warnings and status marks stay as they are; a row being pointed out by "Show it" keeps its own highlight.
+    echo "table.widefat tbody tr.wpbr-row-selected:not(.wpbr-conflict-lit) > td{background-color:#e6f0fa !important;}";
+    // The first cell's inset shadow is already the match-confidence stripe (wpbr-admin.css); the selection accent is a background bar beside it, so both show.
+    echo "table.widefat tbody tr.wpbr-row-selected > td:first-child{background-image:linear-gradient(#2271b1,#2271b1);background-size:3px 100%;background-position:4px 0;background-repeat:no-repeat;}";
+    echo "@media screen and (max-width: 782px){table.widefat tbody tr.wpbr-row-selected{box-shadow:inset 3px 0 0 #2271b1;}table.widefat tbody tr.wpbr-row-selected > td:first-child{background-image:none;}}";
+    echo "@media (forced-colors: active){table.widefat tbody tr.wpbr-row-selected > td:first-child{border-left:3px solid Highlight;}}";
     echo ".wpbr-sort-btn{background:none;border:0;padding:0;margin:0;font:inherit;font-weight:600;color:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:4px;text-align:left;}";
     echo ".wpbr-sort-btn:hover{color:#2271b1;}";
     echo ".wpbr-sort-btn:focus-visible{outline:2px solid #2271b1;outline-offset:2px;border-radius:2px;}";
@@ -3169,6 +3274,8 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
     wpbr_filter_chip(array('data-stage-filter' => 'replaced'), $n_replaced, __('Replaced', 'wpbr-bulk-replace'), 'background:#0a4b78;color:#fff;');
     wpbr_filter_chip(array('data-stage-filter' => 'attached'), $n_attached, __('Attached', 'wpbr-bulk-replace'), 'background:#1d5b1f;color:#fff;');
     wpbr_filter_chip(array('data-stage-filter' => 'verified'), $n_verified, __('Verified', 'wpbr-bulk-replace'), 'background:#00a32a;color:#fff;');
+    // Narrows the other stage chips instead of adding to them (Replaced + Not verified = replaced rows that are not verified).
+    wpbr_filter_chip(array('data-stage-filter' => 'notverified'), $n_unverified, __('Not verified', 'wpbr-bulk-replace'), 'background:#8a6116;color:#fff;');
     echo "</div>";
 
     echo "<div class=\"wpbr-legend\" style=\"margin:0 0 12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;\">";
@@ -3254,10 +3361,12 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
         $is_ready = in_array($it->status, array('matched','confirmed_new_attach'), true);
         $is_verified = in_array($it->status, array('verified','cleaned_up'), true);
         $created = $it->created_attachment_id ? true : false;
+        // A row that created an attachment AND has a backup replaced an existing document under a new name; only a row that never had a backup was a plain attach.
+        $attached_only = $created && empty($it->backup_path);
         $has_backup = ($it->backup_path && file_exists($it->backup_path));
         $can_rollback = (!$is_ready) && ($created || $has_backup);
         if ($is_ready) { $stage = ($mode === 'new') ? 'pending_new' : 'pending_overwrite'; }
-        else { $stage = $created ? 'attached' : 'replaced'; }
+        else { $stage = $attached_only ? 'attached' : 'replaced'; }
         $hay = strtolower($it->staged_filename.' '.$it->matched_post_title);
 
         echo "<tr data-stage=\"".esc_attr($stage)."\" data-mode=\"".esc_attr($mode)."\"";
@@ -3312,26 +3421,42 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
             } else {
                 echo "<span class=\"wpbr-action-pill wpbr-pill-pending\" style=\"border-color:#a7d0a8;color:#1d5b1f;\">" . esc_html__('New attachment', 'wpbr-bulk-replace') . "</span>";
             }
-        } elseif ($created) {
+        } elseif ($attached_only) {
                 echo "<span class=\"wpbr-action-pill wpbr-pill-done\" style=\"background:#1d5b1f;\">&#10003; " . esc_html__('Attached', 'wpbr-bulk-replace') . "</span>";
+            } elseif ($created) {
+                // Replaced under a new name: a new attachment was made AND the old file was backed up.
+                echo "<span class=\"wpbr-action-pill wpbr-pill-done\" style=\"background:#0a4b78;\" title=\"" . esc_attr__('The file was replaced under a new name, and the page now points at the new file. The old file is backed up.', 'wpbr-bulk-replace') . "\">&#10003; " . esc_html__('Replaced & renamed', 'wpbr-bulk-replace') . "</span>";
             } else {
                 echo "<span class=\"wpbr-action-pill wpbr-pill-done\" style=\"background:#0a4b78;\">&#10003; " . esc_html__('Replaced', 'wpbr-bulk-replace') . "</span>";
         }
         echo "</td>";
 
         echo "<td data-colname=\"File\" data-label=\"".esc_attr__('File', 'wpbr-bulk-replace')."\" style=\"font-size:12px;\">";
-        $plan = $is_ready ? wpbr_planned_filename($it, $batch, $dest, $collisions['shared_paths'], $items) : null;
+        $plan = ($is_ready && isset($allocs[$it->id])) ? $allocs[$it->id] : null;
         if ($plan && $plan['kind'] !== 'keep' && $dest && $dest['mode'] !== 'new') {
             // The name now on the site, struck through, and the name the engine plans to write instead.
             echo "<span style=\"color:#787c82;text-decoration:line-through;\">".esc_html(basename($dest['path']))."</span><br>";
-            echo "<span class=\"wpbr-planned-name\">".esc_html($plan['name'])."</span>";
-            if ($plan['kind'] === 'shared') {
-                echo "<br><span class=\"description\" style=\"font-size:11px;\" title=\"".esc_attr__('Several pages use this file, so each gets its own new file, named from the page. A proposed rename is not used.', 'wpbr-bulk-replace')."\">" . esc_html__('Own file, named from the page', 'wpbr-bulk-replace') . "</span>";
-            }
+            echo $plan['exhausted'] ? "<span class=\"wpbr-name-pending\">".esc_html__('Name chosen when saved', 'wpbr-bulk-replace')."</span>" : "<span class=\"wpbr-planned-name\">".esc_html($plan['final'])."</span>";
         } elseif ($plan && $dest && $dest['mode'] === 'new') {
-            echo "<span class=\"wpbr-planned-name\">".esc_html($plan['name'])."</span>";
+            echo $plan['exhausted'] ? "<span class=\"wpbr-name-pending\">".esc_html__('Name chosen when saved', 'wpbr-bulk-replace')."</span>" : "<span class=\"wpbr-planned-name\">".esc_html($plan['final'])."</span>";
         } else {
             echo esc_html($dest ? basename($dest['path']) : __('(unknown)', 'wpbr-bulk-replace'));
+        }
+        if ($plan && $plan['kind'] === 'shared') {
+            echo "<br><span class=\"description\" style=\"font-size:11px;\" title=\"".esc_attr__('Several pages use this file, so each gets its own new file, named from the page. A proposed rename is not used.', 'wpbr-bulk-replace')."\">" . esc_html__('Own file, named from the page', 'wpbr-bulk-replace') . "</span>";
+        }
+        if ($plan && $plan['final'] !== $plan['name']) {
+            echo "<br><span class=\"wpbr-name-note description\" style=\"font-size:11px;color:#8a6116;\">" . esc_html(sprintf(
+                $plan['exhausted']
+                    /* translators: %s is a file name. */
+                    ? __('“%s” and its numbered variants are all in use, so WordPress will choose a free name when this is saved. The existing files are not touched.', 'wpbr-bulk-replace')
+                    : ($plan['occupied']
+                    /* translators: %s is a file name. */
+                    ? __('“%s” is already in use, so this is expected to be saved with a number. The existing file is not touched.', 'wpbr-bulk-replace')
+                    /* translators: %s is a file name. */
+                    : __('“%s” is also planned for another row, so this is expected to be saved with a number.', 'wpbr-bulk-replace')),
+                $plan['name']
+            )) . "</span>";
         }
         echo "</td>";
 
@@ -3351,11 +3476,12 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
         echo "<td data-colname=\"Backup\" data-label=\"".esc_attr__('Backup', 'wpbr-bulk-replace')."\" style=\"font-size:12px;\">";
         if ($is_ready) {
             echo "<span style=\"color:#787c82;\">&mdash;</span>";
-        } elseif ($created) {
-            // Nothing was overwritten, so there is no backup to keep or delete; rolling back removes the attachment instead.
-            echo "<span style=\"color:#787c82;\" title=\"" . esc_attr__('Nothing was overwritten, so there is no backup. Rolling back removes the file this plugin created.', 'wpbr-bulk-replace') . "\">" . esc_html__('No backup needed', 'wpbr-bulk-replace') . "</span>";
         } elseif ($has_backup) {
+            // Kept, whatever else the row did: a renamed replace creates an attachment AND keeps the backup of the file it replaced.
             echo "<a href=\"".esc_url(wpbr_preview_url($it->id, 'backup'))."\" target=\"_blank\" title=\"".esc_attr__('Open the backed-up previous version', 'wpbr-bulk-replace')."\">" . esc_html__('Backup kept', 'wpbr-bulk-replace') . "</a>";
+        } elseif ($attached_only) {
+            // Nothing was overwritten and no backup was ever made; rolling back removes the attachment instead.
+            echo "<span style=\"color:#787c82;\" title=\"" . esc_attr__('Nothing was overwritten, so there is no backup. Rolling back removes the file this plugin created.', 'wpbr-bulk-replace') . "\">" . esc_html__('No backup needed', 'wpbr-bulk-replace') . "</span>";
         } else {
             echo "<span style=\"color:#b32d2e;\" title=\"" . esc_attr__('The backup has been deleted, so the previous file cannot be restored.', 'wpbr-bulk-replace') . "\">" . esc_html__('Backup deleted', 'wpbr-bulk-replace') . "</span>";
         }
@@ -3436,6 +3562,8 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
     echo "var nVerify = subsetFor('verify').length;";
     echo "var nDelete = subsetFor('delete').length;";
     echo "window.wpbrSetLive(selCount, n === 0 ? L.noneSelected : fmt(L.nSelected, n));";
+    // The row tint follows the checkbox, set here and nowhere else (single ticks, Shift ranges, Select All, filtering and sorting all end in this function).
+    echo "rows.forEach(function(r){ var cb = r.querySelector('.wpbr-rep-check'); r.classList.toggle('wpbr-row-selected', !!(cb && cb.checked)); });";
     echo "btnRun.disabled = (nRun === 0);";
     echo "btnRoll.disabled = (nRoll === 0);";
     echo "btnVerify.disabled = (nVerify === 0);";
@@ -3473,13 +3601,17 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
     echo "var visible = 0;";
     echo "rows.forEach(function(r){";
     echo "var okStage = true;";
-    echo "if (stages.length) {";
-    echo "var wantVerified = stages.indexOf('verified') !== -1;";
-    echo "var others = stages.filter(function(s){ return s !== 'verified'; });";
+    // The stage chips add up (Replaced OR Verified); Not verified narrows whatever they select (AND): processed, and not yet marked verified.
+    echo "var wantNV = stages.indexOf('notverified') !== -1;";
+    echo "var picks = stages.filter(function(s){ return s !== 'notverified'; });";
+    echo "if (picks.length) {";
+    echo "var wantVerified = picks.indexOf('verified') !== -1;";
+    echo "var others = picks.filter(function(s){ return s !== 'verified'; });";
     echo "var hitOther = others.length ? (others.indexOf(r.dataset.stage) !== -1) : false;";
     echo "var hitVerified = wantVerified && r.dataset.verified === '1';";
     echo "okStage = hitOther || hitVerified;";
     echo "}";
+    echo "if (wantNV && !(r.dataset.ready === '0' && r.dataset.verified === '0')) okStage = false;";
     echo "var okText = (q === '') || (r.dataset.search||'').indexOf(q) !== -1;";
     echo "var okMeta = true;";
     echo "for (var f in cf.selected) { if (!cf.selected.hasOwnProperty(f)) continue;";

@@ -4,7 +4,7 @@ Tags: pdf, documents, media, bulk replace, custom fields
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.4.0
+Stable tag: 1.4.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -195,6 +195,12 @@ Privately, never in the support forum: email hello@wpbulkreplace.com with "Secur
 
 == Changelog ==
 
+= 1.4.1 =
+* Fixed: on Backup & Replace, a replacement that was also renamed now says "Backup kept", is counted as Replaced and labelled "Replaced & renamed", and Delete Backups removes its backup. A new attachment that overwrote nothing says "No backup needed".
+* New: before you process, Backup & Replace shows the file name each row is expected to be saved as, and says when a name is already in use or planned for another row. Those are saved with a number added; nothing is overwritten. WordPress picks the final number when the file is saved.
+* New: a Not verified filter on Backup & Replace, with a count, for processed rows that are not verified yet. It combines with the other filters.
+* New: ticked rows are highlighted on Review and on Backup & Replace, including a range selected with Shift-click.
+
 = 1.4.0 =
 * New: Review saves only the rows you changed, a few dozen at a time, with progress beside the button. A batch of any size now saves without raising PHP's max_input_vars.
 * New: if the connection drops part-way, what was saved stays saved, your other edits stay on the page, and Retry sends only the rest.
@@ -238,6 +244,9 @@ Privately, never in the support forum: email hello@wpbulkreplace.com with "Secur
 * Deleting the plugin from the Plugins screen completes without error.
 
 == Upgrade Notice ==
+
+= 1.4.1 =
+Backup & Replace now shows the file names it expects to save and keeps backup labels accurate for renamed replacements. No settings to change.
 
 = 1.4.0 =
 Large Review batches now save reliably: only changed rows are sent, in small groups, with progress and a Retry. No settings to change.

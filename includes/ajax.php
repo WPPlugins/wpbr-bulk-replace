@@ -2208,7 +2208,10 @@ function wpbr_ajax_delete_backups() {
             $log[] = wpbr_run_log_line($item->staged_filename, __('skipped, not marked verified yet', 'wpbr-bulk-replace'));
             continue;
         }
-        if ($item->created_attachment_id) {
+        // A backup still on disk is deleted whether or not the row also created an attachment: a replace that was renamed does both (the old file is
+        // backed up, then the new one is written under its new name). Asking "did it create an attachment?" first left that backup on disk while the row
+        // was marked cleaned up. Only a row that never had a backup is told there was nothing to delete.
+        if ($item->created_attachment_id && !$item->backup_path) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; a write, and nothing here is cached, so there is nothing to invalidate.
             $wpdb->update($items_table, array('status' => 'cleaned_up'), array('id' => $item->id));
             $log[] = wpbr_run_log_line($item->staged_filename, __('nothing to delete (new attachment, no backup existed)', 'wpbr-bulk-replace'));
