@@ -4755,7 +4755,7 @@ function wpbr_review_save_enqueue($batch_id) {
         'rowDeleteNoConf' => __('Nothing was removed. Removing a file needs your confirmation, and the confirmation window did not open. Reload the page and try again.', 'wpbr-bulk-replace'),
         'notConfirmed'    => __('Matching was not re-run. Re-running needs your confirmation, and the confirmation window did not open. Reload the page and try again.', 'wpbr-bulk-replace'),
     );
-    wp_enqueue_script('wpbr-review-save', WPBR_PLUGIN_URL . 'assets/wpbr-review-save.js', array(), WPBR_VERSION, true);
+    wp_enqueue_script('wpbr-review-save', WPBR_PLUGIN_URL . 'assets/wpbr-review-save.js', array(), wpbr_plugin_asset_ver('wpbr-review-save.js'), true);
     wp_add_inline_script('wpbr-review-save', sprintf('window.wpbrReviewSave=%s;', wp_json_encode(array(
         'nonce'   => wp_create_nonce('wpbr_review_save'),
         'ajax'    => admin_url('admin-ajax.php'),

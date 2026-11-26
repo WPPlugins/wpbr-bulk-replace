@@ -4,7 +4,7 @@ Tags: pdf, documents, media, bulk replace, custom fields
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.4.1
+Stable tag: 1.4.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -110,7 +110,7 @@ The folder fields on the Settings screen deliberately cannot do this &mdash; the
 
 Usually the replacement worked and a browser, a caching plugin or a CDN is showing a copy it saved earlier. Replacing keeps the file's address on purpose, so nothing that links to it breaks &mdash; and a cache cannot tell the file changed.
 
-Under Bulk Replace &rarr; Settings, "Add a version to links to replaced files" is on by default. It adds a small marker such as `?updated_on=20261014-093015` to the document links (PDF, Word, Excel and similar files) WordPress builds from your Media Library on your public pages, for files this plugin replaced, so browsers fetch the new file. Nothing stored is changed. It does not reach links typed into your content (including the File block), images, audio or video, or pages that a cache has saved a copy of until you clear that cache. If a download or preview feature on your site stops working for a file you replaced, turn the setting off.
+Under Bulk Replace &rarr; Settings, "Add a version to links to replaced files" is on by default. It adds a small marker such as `?updated_on=20261014-093015` to the document links (PDF and Word files) WordPress builds from your Media Library on your public pages, for files this plugin replaced, so browsers fetch the new file. Nothing stored is changed. It does not reach links typed into your content (including the File block), images, audio or video, or pages that a cache has saved a copy of until you clear that cache. If a download or preview feature on your site stops working for a file you replaced, turn the setting off.
 
 = Does the plugin contact any outside service? =
 
@@ -195,6 +195,11 @@ Privately, never in the support forum: email hello@wpbulkreplace.com with "Secur
 
 == Changelog ==
 
+= 1.4.2 =
+* New: Bulk Replace &rarr; Settings can show a Cloud Storage tab when the Cloud Storage add-on provides one. Nothing changes without that add-on.
+* New: for add-ons, a Start Batch option and a way to continue the start elsewhere. Nothing changes unless an add-on uses it.
+* Fixed: the description of "Add a version to links to replaced files" in this edition's readme now says it applies to PDF and Word files, matching the plugin.
+
 = 1.4.1 =
 * Fixed: on Backup & Replace, a replacement that was also renamed now says "Backup kept", is counted as Replaced and labelled "Replaced & renamed", and Delete Backups removes its backup. A new attachment that overwrote nothing says "No backup needed".
 * New: before you process, Backup & Replace shows the file name each row is expected to be saved as, and says when a name is already in use or planned for another row. Those are saved with a number added; nothing is overwritten. WordPress picks the final number when the file is saved.
@@ -244,6 +249,9 @@ Privately, never in the support forum: email hello@wpbulkreplace.com with "Secur
 * Deleting the plugin from the Plugins screen completes without error.
 
 == Upgrade Notice ==
+
+= 1.4.2 =
+Adds a Cloud Storage tab in Settings for sites that use the Cloud Storage add-on, and a Start Batch option that add-ons can use. No settings to change; your batches, backups and rules are untouched.
 
 = 1.4.1 =
 Backup & Replace now shows the file names it expects to save and keeps backup labels accurate for renamed replacements. No settings to change.

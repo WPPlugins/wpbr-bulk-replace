@@ -51,7 +51,7 @@ function wpbr_render_recovery_panel() {
         'replacement' => __('The new file is already in place.', 'wpbr-bulk-replace'),
         'size'        => __('Size in bytes', 'wpbr-bulk-replace'),
     );
-    wp_enqueue_script('wpbr-recovery', WPBR_PLUGIN_URL . 'assets/wpbr-recovery.js', array(), WPBR_VERSION, true);
+    wp_enqueue_script('wpbr-recovery', WPBR_PLUGIN_URL . 'assets/wpbr-recovery.js', array(), wpbr_plugin_asset_ver('wpbr-recovery.js'), true);
     wp_add_inline_script('wpbr-recovery', sprintf('window.wpbrRecovery=%s;', wp_json_encode(array(
         'nonce'  => $nonce,
         'batch'  => (string) $batch_id,

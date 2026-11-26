@@ -483,8 +483,17 @@
 	border-radius: var(--wpbr-r-md);
 	box-shadow: none;
 	color: var(--wpbr-info-fg);
-	padding-left: 44px;
+	/* THE GLYPH'S GUTTER IS NOT NEGOTIABLE. Several notices carry an inline `padding:` shorthand for their vertical spacing (Batches, Batch
+	 * detail, Pro), and an inline style outranks this stylesheet, which pulled the text left under the glyph. The left padding is therefore
+	 * !important; the vertical padding stays whatever the notice sets. */
+	padding-left: 44px !important;
 	position: relative;
+}
+/* THE DISMISS CONTROL'S GUTTER, FOR THE SAME REASON. WordPress reserves 38px on the right of a dismissible notice, but a notice with an inline
+ * `padding:` shorthand (the Batches first-run notices) overrides that, so the text ran under the x. The control is absolutely positioned at the
+ * right edge (about 24-38px wide), so 44px keeps the text clear of it and the x in its own hit area, wrapped or not. */
+.wpbr-admin .notice.is-dismissible {
+	padding-right: 44px !important;
 }
 .wpbr-admin .notice::before {
 	align-items: center;

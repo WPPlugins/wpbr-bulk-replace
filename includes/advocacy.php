@@ -419,8 +419,8 @@ function wpbr_advocacy_enqueue($hook_suffix) {
     if ($ask === null) {
         return;
     }
-    wp_enqueue_style('wpbr-advocacy', WPBR_PLUGIN_URL . 'assets/wpbr-advocacy.css', array(), WPBR_VERSION);
-    wp_enqueue_script('wpbr-advocacy', WPBR_PLUGIN_URL . 'assets/wpbr-advocacy.js', array(), WPBR_VERSION, true);
+    wp_enqueue_style('wpbr-advocacy', WPBR_PLUGIN_URL . 'assets/wpbr-advocacy.css', array(), wpbr_plugin_asset_ver('wpbr-advocacy.css'));
+    wp_enqueue_script('wpbr-advocacy', WPBR_PLUGIN_URL . 'assets/wpbr-advocacy.js', array(), wpbr_plugin_asset_ver('wpbr-advocacy.js'), true);
     wp_add_inline_script('wpbr-advocacy', sprintf('window.wpbrAsk=%s;', wp_json_encode(wpbr_advocacy_script_config($ask), JSON_HEX_TAG)), 'before');
 }
 

@@ -10,6 +10,35 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+/**
+ * The version a plugin asset is requested with: the plugin version plus a short hash of the FILE'S CONTENT.
+ *
+ * WHY NOT JUST THE PLUGIN VERSION. The version is the cache key in `style.css?ver=`. An update that changes only an asset (a CSS or JS fix
+ * deployed on its own, or a hotfix before a release) keeps the same version, so the URL stays identical and a browser, proxy or CDN that
+ * already holds the old file keeps serving it: the fix is on disk and never reaches the reader. A content hash changes exactly when the
+ * file does and never otherwise, so a new file always gets a new address and an unchanged file keeps its cached one. The plugin version stays
+ * in front of it so a release still changes every address.
+ *
+ * Read-only and per-request cached (the files are small and only the admin asks). If the file cannot be read the plugin version alone is
+ * returned, which is the old behaviour.
+ *
+ * @param string $relative Path under the plugin's `assets/` folder, e.g. `wpbr-admin.css`.
+ * @param string $dir      The plugin directory (default: this plugin's; a test passes its own).
+ * @return string
+ */
+function wpbr_plugin_asset_ver($relative, $dir = '') {
+    static $memo = array();
+    $version = defined('WPBR_VERSION') ? WPBR_VERSION : '0';
+    $dir     = '' === $dir ? (defined('WPBR_PLUGIN_DIR') ? WPBR_PLUGIN_DIR : '') : $dir;
+    $file    = rtrim($dir, '/\\') . '/assets/' . ltrim($relative, '/');
+    $key     = $file;
+    if (!isset($memo[$key]) || $memo[$key]['mtime'] !== @filemtime($file)) {
+        $hash         = is_readable($file) ? substr((string) md5_file($file), 0, 8) : '';
+        $memo[$key]   = array('mtime' => @filemtime($file), 'ver' => '' === $hash ? $version : $version . '-' . $hash);
+    }
+    return $memo[$key]['ver'];
+}
+
 /** The stylesheet's URL, for anything (Pro's network screens) that wants the same look. */
 function wpbr_admin_style_url() {
     return WPBR_PLUGIN_URL . 'assets/wpbr-admin.css';
@@ -151,7 +180,7 @@ function wpbr_admin_enqueue_style() {
     if (!wpbr_is_admin_screen()) {
         return;
     }
-    wp_enqueue_style('wpbr-admin', wpbr_admin_style_url(), array(), WPBR_VERSION);
+    wp_enqueue_style('wpbr-admin', wpbr_admin_style_url(), array(), wpbr_plugin_asset_ver('wpbr-admin.css'));
 }
 
 if (function_exists('add_action')) {

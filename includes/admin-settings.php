@@ -490,6 +490,9 @@ function wpbr_render_settings_page() {
             case 'ai':
                 wpbr_render_slot('settings_ai');
                 break;
+            case 'cloud':
+                wpbr_render_slot('settings_cloud');
+                break;
             case 'addons':
                 wpbr_render_extension_settings();
                 break;
@@ -573,7 +576,7 @@ function wpbr_render_license_settings() {
  * The tabs on the Settings screen, in the order they are drawn.
  *
  * Four are always there. The others appear only when something fills them, so a site with no add-on sees General, Matching, Backups and
- * Advanced and nothing that is not its own: `license` and `ai` when an add-on fills their slot, `addons` when anything fills the
+ * Advanced and nothing that is not its own: `license`, `ai` and `cloud` when an add-on fills their slot, `addons` when anything fills the
  * older single `settings` slot or the newer `settings_addons` one. (Slot names are run through sanitize_key(), so they are written with
  * an underscore: a dot would be stripped and two slots could collide.)
  *
@@ -587,11 +590,14 @@ function wpbr_settings_tabs() {
         'matching' => array('label' => __('Matching', 'wpbr-bulk-replace'), 'bar' => true),
         'backups'  => array('label' => __('Backups', 'wpbr-bulk-replace'), 'bar' => true),
         'ai'       => array('label' => __('AI', 'wpbr-bulk-replace'), 'bar' => false),
+        'cloud'    => array('label' => __('Cloud Storage', 'wpbr-bulk-replace'), 'bar' => false),
         'license'  => array('label' => __('Licenses', 'wpbr-bulk-replace'), 'bar' => false),
         'addons'   => array('label' => __('Add-ons', 'wpbr-bulk-replace'), 'bar' => false),
         'advanced' => array('label' => __('Advanced', 'wpbr-bulk-replace'), 'bar' => true),
     );
     if (!wpbr_slot_features('settings_ai')) unset($tabs['ai']);
+    // Its own tab, drawn only while an add-on fills the slot: Cloud Storage's bucket settings are not Backups (the local folders) and not Add-ons (the list).
+    if (!wpbr_slot_features('settings_cloud')) unset($tabs['cloud']);
     if (!wpbr_slot_features('settings_license')) unset($tabs['license']);
     if (!wpbr_slot_features('settings') && !wpbr_slot_features('settings_addons')) unset($tabs['addons']);
     // Last, and only on the hosted edition of a site that has no Pro: see wpbr_settings_shows_pro_tab().
@@ -658,7 +664,7 @@ function wpbr_settings_active_tab(array $tabs) {
 
 /** Load the tab script, with the few sentences it shows. */
 function wpbr_settings_enqueue_tabs_script() {
-    wp_enqueue_script('wpbr-settings-tabs', WPBR_PLUGIN_URL . 'assets/wpbr-settings-tabs.js', array(), WPBR_VERSION, true);
+    wp_enqueue_script('wpbr-settings-tabs', WPBR_PLUGIN_URL . 'assets/wpbr-settings-tabs.js', array(), wpbr_plugin_asset_ver('wpbr-settings-tabs.js'), true);
     wp_add_inline_script('wpbr-settings-tabs', sprintf('window.wpbrSettingsTabs=%s;', wp_json_encode(array(
         'clean'  => __('No unsaved changes', 'wpbr-bulk-replace'),
         /* translators: %s is a list of tab names, such as "General, Backups". */

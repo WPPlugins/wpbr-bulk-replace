@@ -80,6 +80,13 @@ define('WPBR_ANNOUNCES_OUTCOME_CODES', true);
 define('WPBR_SETTINGS_TAB_SLOTS', true);
 
 /**
+ * A capability marker for the Cloud Storage Settings tab (`settings_cloud`). Same idea as WPBR_SETTINGS_TAB_SLOTS: an add-on that wants its settings on that tab
+ * checks this and, against a Free that lacks it, declares `settings_addons` instead (the Add-ons tab, which every release with tab slots draws), so a newer
+ * add-on never loses its settings on an older Free. A Free that has this draws the tab only while an add-on fills the slot.
+ */
+define('WPBR_SETTINGS_CLOUD_TAB', true);
+
+/**
  * The one brand colour the plugin draws with.
  *
  * The accent violet from the WPBR palette, used to mark the single place Free

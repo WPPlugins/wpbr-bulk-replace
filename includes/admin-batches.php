@@ -24,10 +24,10 @@ if (!defined('ABSPATH')) exit;
 function wpbr_handle_new_batch_post() {
     if (!current_user_can('manage_options')) return;
 
-    // wpbr_handle_create_batch() verifies its own nonce before it reads the form.
+    // wpbr_handle_start_batch() verifies its nonce before it reads the form.
     if (wpbr_posted_form() === 'create_batch') {
-        $batch_id = wpbr_handle_create_batch();
-        wp_safe_redirect(wpbr_step_url($batch_id, 'upload'));
+        $target = wpbr_handle_start_batch();
+        wp_safe_redirect($target);
         exit;
     }
 }
@@ -100,6 +100,13 @@ function wpbr_render_new_batch_page() {
 
     echo "<p><label for=\"wpbr_batch_label\">" . esc_html__('Batch label', 'wpbr-bulk-replace') . "</label><br>";
     echo "<input type=\"text\" id=\"wpbr_batch_label\" name=\"batch_label\" value=\"".esc_attr($default_label)."\" style=\"width:300px;\"></p>";
+    /**
+     * Extra fields on the Start Batch form, drawn before its button.
+     *
+     * For an add-on that offers a choice at the start (Multisite: "Also replace on other network sites"). Whatever it draws is read back through
+     * the `wpbr_new_batch_start_elsewhere` filter, after the form's nonce is checked.
+     */
+    do_action('wpbr_new_batch_form_fields');
     echo "<p><button type=\"submit\" class=\"button button-primary\">" . esc_html__('Start Batch', 'wpbr-bulk-replace') . " &rarr;</button></p>";
     echo "</form>";
     echo "<p class=\"description\">" . esc_html__('You will upload files and set up matching on the next screen.', 'wpbr-bulk-replace') . "</p>";
@@ -444,6 +451,24 @@ function wpbr_handle_create_batch() {
     $preset_key  = isset($_POST['preset_meta_key']) ? sanitize_text_field(wp_unslash($_POST['preset_meta_key'])) : '';
 
     return wpbr_create_batch($label, $preset_type, $preset_key, get_current_user_id());
+}
+
+/**
+ * Start Batch, as a place to go: the batch's Upload step, or wherever an add-on takes the start instead.
+ *
+ * AN ADD-ON MAY TAKE THIS START ELSEWHERE (Multisite continues it as a network job). Asked only after the form's nonce is checked, and the address
+ * goes through wp_safe_redirect() like the batch's own (an add-on that sends the person to another host of its network allows that host itself).
+ * With no add-on listening nothing differs: the batch is made and its Upload step is the answer.
+ *
+ * @return string The address to redirect to.
+ */
+function wpbr_handle_start_batch() {
+    check_admin_referer('wpbr_create_batch');
+    $elsewhere = apply_filters('wpbr_new_batch_start_elsewhere', '', get_current_user_id());
+    if (is_string($elsewhere) && $elsewhere !== '') {
+        return $elsewhere;
+    }
+    return wpbr_step_url(wpbr_handle_create_batch(), 'upload');
 }
 
 function wpbr_handle_scan_folder($batch_id) {
