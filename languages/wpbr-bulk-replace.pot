@@ -544,15 +544,15 @@ msgid_plural "<strong>%s files in this batch have already been processed.</stron
 msgstr[0] ""
 msgstr[1] ""
 
-#: includes/edition-bootstrap.php:585
+#: includes/edition-bootstrap.php:588
 msgid "<strong>&ldquo;No existing file&rdquo; needs confirming.</strong> When a post has nothing in the configured field, replacing becomes creating &mdash; a separate approval per row, or in bulk."
 msgstr ""
 
-#: includes/admin-help.php:153
+#: includes/admin-help.php:183
 msgid "<strong>Add a version to links to replaced files</strong> &mdash; on by default. Adds <code>?updated_on=</code> and the date and time of the replacement to links to files this plugin replaced, so a browser or caching service fetches the new file instead of showing a saved copy. It reaches the links to documents (PDF, Word, Excel and similar files) that WordPress builds from your Media Library on public pages, and links your theme prints through the plugin. It does not change links typed into your content, images, audio or video, and nothing stored is changed. If a download or preview feature stops working for a file you replaced, turn it off."
 msgstr ""
 
-#: includes/admin-help.php:103
+#: includes/admin-help.php:127
 msgid "<strong>Add missing file</strong> &mdash; the post links to a file that is not actually on the server. The new file is written to the path the page already uses, and a Media Library entry is created or refreshed for it. The link keeps working and the URL does not change. There is nothing to back up in this case, so these rows cannot be rolled back."
 msgstr ""
 
@@ -567,15 +567,15 @@ msgstr[1] ""
 msgid "<strong>At least one meta field is required.</strong> Type the field name into the box, or pick one from the list, then press Run Matching."
 msgstr ""
 
-#: includes/admin-help.php:147
+#: includes/admin-help.php:177
 msgid "<strong>Auto-accept threshold</strong> &mdash; at or above this a match is accepted; below it the row wants review. Default 0.65."
 msgstr ""
 
-#: includes/admin-help.php:88
+#: includes/admin-help.php:112
 msgid "<strong>Backup &amp; Replace</strong> &mdash; rows not yet processed."
 msgstr ""
 
-#: includes/edition-bootstrap.php:577
+#: includes/edition-bootstrap.php:580
 msgid "<strong>Backup &amp; Replace</strong> &mdash; tick the rows you want and process them. Do one first to check it, then the rest. Progress shows in the toolbar and rows update as they finish. Everything processed can be rolled back from the same screen."
 msgstr ""
 
@@ -583,11 +583,11 @@ msgstr ""
 msgid "<strong>Backups are better off outside the web root than behind a deny rule.</strong> This field cannot put them there, on purpose &mdash; a path typed into the admin should not be able to write anywhere on the server. To use a folder outside <code>wp-content</code>, set it in <code>wp-config.php</code> instead:"
 msgstr ""
 
-#: includes/edition-bootstrap.php:587
+#: includes/edition-bootstrap.php:590
 msgid "<strong>Backups are kept until you say otherwise.</strong> Nothing is deleted on a timer; cleanup is always a deliberate click &mdash; but note that deleting a backup also removes the ability to roll that file back."
 msgstr ""
 
-#: includes/admin-help.php:152
+#: includes/admin-help.php:182
 msgid "<strong>Backups location</strong> &mdash; shows where backups are kept and whether that folder can be read from the web. <em>Check locations</em> lists private folders the plugin can verify; you pick one and confirm. Existing backups are not moved and stay available for rollback."
 msgstr ""
 
@@ -595,11 +595,11 @@ msgstr ""
 msgid "<strong>Backups</strong> &mdash; the copies taken before each replacement. These are the only way to roll a replacement back. Once they are gone, every processed row is permanent."
 msgstr ""
 
-#: includes/admin-help.php:53
+#: includes/admin-help.php:75
 msgid "<strong>Bulk Rename</strong> applies a filename template across every matched row. Tags: <code>{title}</code>, <code>{id}</code>, <code>{original}</code>, <code>{ext}</code>, <code>{date}</code>, <code>{date:Ymd}</code>, <code>{date:Y}</code>, <code>{meta:field_name}</code>."
 msgstr ""
 
-#: includes/admin-help.php:28
+#: includes/admin-help.php:44
 msgid "<strong>Bulk Replace</strong> opens the list of batches, each with a progress bar showing how far through it is. Click <strong>Add New Batch</strong>, give it a label, and <strong>Start Batch</strong> drops you into the wizard."
 msgstr ""
 
@@ -607,23 +607,23 @@ msgstr ""
 msgid "<strong>Bulk rename template</strong></label><br>"
 msgstr ""
 
-#: includes/admin-help.php:49
+#: includes/admin-help.php:71
 msgid "<strong>Change a match</strong> by typing in the post box &mdash; results filter as you type. Picking one updates the destination filename automatically and sets the row to Matched."
 msgstr ""
 
-#: includes/admin-help.php:154
+#: includes/admin-help.php:184
 msgid "<strong>Combine Files</strong> &mdash; show the PDF merge action. Needs a working merge method on the server; FPDI ships with the plugin and covers most cases."
 msgstr ""
 
-#: includes/admin-help.php:56
+#: includes/admin-help.php:78
 msgid "<strong>Combine Files</strong> merges two or more PDFs into one. Page order matters, so it opens a list first: reorder the files with the arrow buttons or by dragging, until they are in the order you want &mdash; top of the list is the first page. The originals stay in the batch marked as combined, and the final order is recorded in the merged row&rsquo;s notes. It is off until you switch it on in Settings, where you can also see which merge methods your server has &mdash; that decides whether the merged file keeps its selectable text, so it is worth a look before you rely on it."
 msgstr ""
 
-#: includes/edition-bootstrap.php:584
+#: includes/edition-bootstrap.php:587
 msgid "<strong>Conflicts block replacing.</strong> Two files matched to the same post would overwrite each other, so the Backup &amp; Replace step stops until you fix them."
 msgstr ""
 
-#: includes/admin-help.php:52
+#: includes/admin-help.php:74
 msgid "<strong>Custom Filter</strong> narrows by the matched post&rsquo;s own fields &mdash; tick a field, pick a value, and you can review just one category, or one supplier, or one region, on a single screen."
 msgstr ""
 
@@ -632,15 +632,15 @@ msgstr ""
 msgid "<strong>Data migrated to WPBR Bulk Replace.</strong> %1$s tables carrying %2$s rows, and %3$s settings, were renamed from their legacy names. Row counts were verified after the move."
 msgstr ""
 
-#: includes/admin-help.php:91
+#: includes/admin-help.php:115
 msgid "<strong>Delete Backups</strong> &mdash; rows already marked verified that still have a backup."
 msgstr ""
 
-#: includes/admin-help.php:128
+#: includes/admin-help.php:152
 msgid "<strong>Delete Backups</strong> then removes the backups for verified rows. This is the one irreversible action in the tool: after it, those rows can no longer be rolled back. Rows you have not marked verified are refused, so cleaning up is always two deliberate steps. Backups are never removed on a timer &mdash; leave them as long as you like."
 msgstr ""
 
-#: includes/admin-help.php:80
+#: includes/admin-help.php:102
 msgid "<strong>Download CSV</strong> opens a window with instructions and a copyable email before the download starts, so whoever you send it to knows exactly which columns to edit. <strong>Import File</strong> takes their CSV or XLSX back and matches rows by filename. Imports never overwrite work that is already combined, replaced or verified, and every import is listed in an <strong>Import history</strong> table with an Undo button &mdash; so a bad import is one click to reverse, however long ago you noticed."
 msgstr ""
 
@@ -649,23 +649,23 @@ msgstr ""
 msgid "<strong>Existing data adopted.</strong> WPBR Bulk Replace picked up %1$s batches and %2$s file records from your previous Bulk Attachment Manager install, including history, backups and settings. Nothing was re-created or lost."
 msgstr ""
 
-#: includes/admin-help.php:145
+#: includes/admin-help.php:175
 msgid "<strong>Filename when replacing</strong> &mdash; <em>Keep</em> overwrites each file in place so its URL never changes. <em>Rename</em> gives every file a consistent name from the template instead, which is the one you want when the existing filenames are a mess; the URL changes and the old file is left on the server. This only sets the default &mdash; any row can be overridden on the Review step."
 msgstr ""
 
-#: includes/admin-help.php:51
+#: includes/admin-help.php:73
 msgid "<strong>Filter</strong> by confidence, by status, or by conflicts. The two filter rows combine: picking Medium and Needs Review shows only rows that are both."
 msgstr ""
 
-#: includes/admin-help.php:148
+#: includes/admin-help.php:178
 msgid "<strong>High confidence threshold</strong> &mdash; cosmetic only; controls where the confidence indicator switches from medium to high. Default 0.85."
 msgstr ""
 
-#: includes/admin-help.php:77
+#: includes/admin-help.php:99
 msgid "<strong>If the other post is not in this batch, that row is refused.</strong> Replacing the file would change a page you did not select, and nothing here will do that quietly. The run continues with every other row; the refused one names the page it shares with, its ID and the field it points through, so you can add it to the batch and replace both together, or give one of them its own file first."
 msgstr ""
 
-#: includes/edition-bootstrap.php:586
+#: includes/edition-bootstrap.php:589
 msgid "<strong>Imports can be undone.</strong> Every reviewer CSV import is listed with an Undo button, so a bad import is reversible later, not just immediately."
 msgstr ""
 
@@ -677,23 +677,23 @@ msgstr ""
 msgid "<strong>Left alone:</strong> rows you set by hand, plus anything marked Skip, New Page Needed, Confirmed (New Attachment), combined, replaced or verified.<br>"
 msgstr ""
 
-#: includes/admin-help.php:90
+#: includes/admin-help.php:114
 msgid "<strong>Mark Verified</strong> &mdash; processed rows not already verified."
 msgstr ""
 
-#: includes/edition-bootstrap.php:575
+#: includes/edition-bootstrap.php:578
 msgid "<strong>Match</strong> &mdash; choose the post type and the meta field holding the file URL, then Run Matching. Safe to re-run: rows you set by hand are protected."
 msgstr ""
 
-#: includes/admin-help.php:40
+#: includes/admin-help.php:60
 msgid "<strong>Meta field(s)</strong> &mdash; the custom field holding the file&rsquo;s URL. Add more than one as chips and reorder them: the first field with a value on a given post wins. Useful when a site has a current field and a legacy fallback."
 msgstr ""
 
-#: includes/admin-help.php:146
+#: includes/admin-help.php:176
 msgid "<strong>Naming template</strong> &mdash; used when renaming, and for any post that has no file yet. Same tags as Bulk Rename."
 msgstr ""
 
-#: includes/admin-help.php:102
+#: includes/admin-help.php:126
 msgid "<strong>New attachment</strong> &mdash; the post has no file at all, so one is created and the post&rsquo;s field points at it."
 msgstr ""
 
@@ -701,11 +701,11 @@ msgstr ""
 msgid "<strong>One exception.</strong> If a replacement fails and the original cannot be put back, that backup is the only good copy of the file. It is <em>kept</em> when the plugin is deleted, with a note beside it (<code>PROTECTED-BACKUPS.txt</code>) saying which file it belongs to, and the backups folder is left in place. Deleting data is allowed to be incomplete; it is never allowed to destroy the only original. Remove those files by hand once the live file is right."
 msgstr ""
 
-#: includes/admin-help.php:39
+#: includes/admin-help.php:59
 msgid "<strong>Post type</strong> &mdash; what kind of content these files belong to. Every public post type on the site is offered, so this might be Pages, Products, Staff, Events or anything else you have."
 msgstr ""
 
-#: includes/admin-help.php:50
+#: includes/admin-help.php:72
 msgid "<strong>Preview</strong> the staged file with the eye icon next to its name; open the matched post&rsquo;s live page with the arrow icon next to the post box."
 msgstr ""
 
@@ -713,31 +713,31 @@ msgstr ""
 msgid "<strong>Re-matched:</strong> rows still carrying an automatic match &mdash; Matched and Needs Review."
 msgstr ""
 
-#: includes/admin-help.php:44
+#: includes/admin-help.php:64
 msgid "<strong>Re-running is safe.</strong> Rows you set by hand are left alone, as are anything marked Skip, New Page Needed, Confirmed (New Attachment), or already combined, replaced or verified. Only rows still carrying an automatic match get re-matched. There&rsquo;s a <strong>Refresh Matching</strong> button on Review &amp; Resolve too, which saves your pending edits first and then re-matches."
 msgstr ""
 
-#: includes/admin-help.php:105
+#: includes/admin-help.php:129
 msgid "<strong>Rename to</strong> &mdash; the name of the file that gets written. Worth a glance: if a filename here looks unrelated to the post, that post&rsquo;s field is pointing somewhere odd and is worth checking before you overwrite it."
 msgstr ""
 
-#: includes/admin-help.php:101
+#: includes/admin-help.php:125
 msgid "<strong>Replace &amp; rename</strong> &mdash; you entered a different filename in <em>Rename to</em>. The new file is written under that name, given its own Media Library entry, and the post is pointed at it. The old file stays on the server so anything already linking to it still works. This one <em>can</em> be rolled back: the post goes back to its original file and the renamed copy is removed."
 msgstr ""
 
-#: includes/admin-help.php:100
+#: includes/admin-help.php:124
 msgid "<strong>Replace file</strong> &mdash; the post already has a file, and it will be overwritten at the same path so the URL does not change."
 msgstr ""
 
-#: includes/edition-bootstrap.php:576
+#: includes/edition-bootstrap.php:579
 msgid "<strong>Review &amp; Resolve</strong> &mdash; correct matches, filter by confidence, status or the matched post&rsquo;s own fields, and send a CSV to a reviewer if you need a second opinion."
 msgstr ""
 
-#: includes/admin-help.php:89
+#: includes/admin-help.php:113
 msgid "<strong>Roll Back</strong> &mdash; processed rows that still have a backup."
 msgstr ""
 
-#: includes/admin-help.php:149
+#: includes/admin-help.php:179
 msgid "<strong>Rows per request</strong> &mdash; how much Backup &amp; Replace does per request. Lower it on a slow server. Default 5."
 msgstr ""
 
@@ -745,11 +745,11 @@ msgstr ""
 msgid "<strong>Safe to re-run.</strong> Run Matching again any time you change abbreviations or the fields above."
 msgstr ""
 
-#: includes/admin-help.php:54
+#: includes/admin-help.php:76
 msgid "<strong>Save Changes</strong> saves only the rows you changed, a few dozen at a time, so a batch of any size saves without changing a server setting. Progress shows beside the button. If the connection drops part-way, what was saved stays saved, your other edits stay on the page, and <em>Retry</em> sends only the rest. Refresh Matching and Bulk Rename save your changes first."
 msgstr ""
 
-#: includes/admin-help.php:55
+#: includes/admin-help.php:77
 msgid "<strong>Select rows</strong> to reveal bulk actions: Skip for Now, Confirm New Attachments, Delete, and Combine Files."
 msgstr ""
 
@@ -757,7 +757,7 @@ msgstr ""
 msgid "<strong>Staged files</strong> &mdash; anything uploaded or dropped into the staging folder and not yet processed."
 msgstr ""
 
-#: includes/admin-help.php:151
+#: includes/admin-help.php:181
 msgid "<strong>Staging and backups folders</strong> &mdash; leave blank for the defaults. Both need to be writable by PHP and by whatever account you upload with. To put backups outside the web root, set <code>WPBR_BACKUPS_DIR</code> in <code>wp-config.php</code> instead."
 msgstr ""
 
@@ -770,7 +770,7 @@ msgstr ""
 msgid "<strong>Those field names are too long to save together.</strong> The names can be at most %d characters in all, commas included. Remove one, or use a shorter name, then press Run Matching."
 msgstr ""
 
-#: includes/edition-bootstrap.php:574
+#: includes/edition-bootstrap.php:577
 msgid "<strong>Upload</strong> &mdash; drag files in, or pick up files placed in the staging folder by FTP."
 msgstr ""
 
@@ -782,7 +782,7 @@ msgstr ""
 msgid "<strong>Variant groups not saved.</strong> That is not valid JSON, so the previous rules are still in force."
 msgstr ""
 
-#: includes/admin-help.php:150
+#: includes/admin-help.php:180
 msgid "<strong>Variant groups</strong> &mdash; alternatives that must never match each other, however similar the wording. Nothing is configured by default."
 msgstr ""
 
@@ -810,11 +810,11 @@ msgstr ""
 msgid "<strong>Your site’s own content is never touched</strong>, with this on or off. Media Library attachments, the replacement files now live on your pages, and the meta values on matched posts all stay exactly where they are &mdash; they belong to your site, not to this plugin."
 msgstr ""
 
-#: includes/admin-help.php:119
+#: includes/admin-help.php:143
 msgid "A <em>newly created</em> attachment is deleted and the post&rsquo;s field cleared, putting it back to having no file."
 msgstr ""
 
-#: includes/admin-help.php:118
+#: includes/admin-help.php:142
 msgid "A <em>replaced</em> file has its previous version copied back from the backup, and its Media Library record refreshed."
 msgstr ""
 
@@ -830,7 +830,7 @@ msgstr ""
 msgid "A batch is one set of files you want matched to existing content and swapped in. Start one, upload your files, and the wizard takes it from there."
 msgstr ""
 
-#: includes/admin-help.php:93
+#: includes/admin-help.php:117
 msgid "A button grays out only when none of your selected rows qualify, and its tooltip says why."
 msgstr ""
 
@@ -849,7 +849,7 @@ msgid_plural "Files could not be put back after failed replacements."
 msgstr[0] ""
 msgstr[1] ""
 
-#: includes/admin-help.php:190
+#: includes/admin-help.php:224
 msgid "A file did not do what I expected"
 msgstr ""
 
@@ -878,7 +878,7 @@ msgstr ""
 msgid "A refresh of the platform cache was requested; it can take a while before every visitor sees the new file."
 msgstr ""
 
-#: includes/admin-help.php:226
+#: includes/admin-help.php:260
 msgid "A replaced file looks wrong on the site"
 msgstr ""
 
@@ -886,11 +886,11 @@ msgstr ""
 msgid "A row in the request is incomplete."
 msgstr ""
 
-#: includes/admin-help.php:202
+#: includes/admin-help.php:236
 msgid "A row says it cannot be rolled back"
 msgstr ""
 
-#: includes/admin-help.php:178
+#: includes/admin-help.php:212
 msgid "A row says it matched a post ID with no title"
 msgstr ""
 
@@ -1016,7 +1016,7 @@ msgstr ""
 msgid "Actions"
 msgstr ""
 
-#: includes/admin-help.php:137 includes/admin-log.php:115 includes/edition-bootstrap.php:530
+#: includes/admin-help.php:164 includes/admin-help.php:165 includes/admin-help.php:31 includes/admin-log.php:115 includes/edition-bootstrap.php:533
 msgid "Activity Log"
 msgstr ""
 
@@ -1028,7 +1028,7 @@ msgstr ""
 msgid "Acts immediately"
 msgstr ""
 
-#: includes/admin-batches.php:160 includes/admin-batches.php:320 includes/admin-batches.php:80 includes/edition-bootstrap.php:522
+#: includes/admin-batches.php:160 includes/admin-batches.php:320 includes/admin-batches.php:80 includes/edition-bootstrap.php:525
 msgid "Add New Batch"
 msgstr ""
 
@@ -1072,7 +1072,7 @@ msgstr ""
 msgid "All batches"
 msgstr ""
 
-#: includes/admin-help.php:104
+#: includes/admin-help.php:128
 msgid "All of these are normal outcomes; none is a problem."
 msgstr ""
 
@@ -1132,7 +1132,7 @@ msgstr ""
 msgid "Ambiguous identifier"
 msgstr ""
 
-#: includes/admin-help.php:218
+#: includes/admin-help.php:252
 msgid "An import made a mess"
 msgstr ""
 
@@ -1154,7 +1154,7 @@ msgid "Ask me again"
 msgstr ""
 
 #. translators: %s is an absolute filesystem path.
-#: includes/edition-bootstrap.php:480
+#: includes/edition-bootstrap.php:483
 msgid "Ask whoever runs the server whether <code>%s</code> falls under a document root or an alias. If it does, it needs denying; if it does not, nothing further is needed."
 msgstr ""
 
@@ -1239,7 +1239,7 @@ msgstr ""
 msgid "Backup & Replace (%s)"
 msgstr ""
 
-#: includes/admin-help.php:198
+#: includes/admin-help.php:232
 msgid "Backup & Replace will not show at all"
 msgstr ""
 
@@ -1293,7 +1293,7 @@ msgid "Backups location"
 msgstr ""
 
 #. translators: %s is an absolute server path.
-#: includes/admin-help.php:163
+#: includes/admin-help.php:195
 msgid "Backups: <code>%s</code>"
 msgstr ""
 
@@ -1311,7 +1311,7 @@ msgstr ""
 msgid "Batch %s"
 msgstr ""
 
-#: includes/edition-bootstrap.php:529 includes/edition-bootstrap.php:553
+#: includes/edition-bootstrap.php:532 includes/edition-bootstrap.php:556
 msgid "Batch Detail"
 msgstr ""
 
@@ -1336,11 +1336,11 @@ msgstr ""
 msgid "Batch: %s"
 msgstr ""
 
-#: includes/admin-batches.php:149 includes/edition-bootstrap.php:521
+#: includes/admin-batches.php:149 includes/edition-bootstrap.php:524
 msgid "Batches"
 msgstr ""
 
-#: includes/admin-help.php:98
+#: includes/admin-help.php:122
 msgid "Before you run anything, the table shows you exactly what will happen to each file:"
 msgstr ""
 
@@ -1379,7 +1379,7 @@ msgstr ""
 msgid "Bulk Rename"
 msgstr ""
 
-#: includes/edition-bootstrap.php:500
+#: includes/edition-bootstrap.php:503
 msgid "Bulk Replace"
 msgstr ""
 
@@ -1415,11 +1415,11 @@ msgstr ""
 msgid "Cannot be checked: PHP is not allowed to run external commands on this server."
 msgstr ""
 
-#: includes/admin-help.php:210
+#: includes/admin-help.php:244
 msgid "Cannot write to the staging folder from FTP"
 msgstr ""
 
-#: includes/admin-help.php:134
+#: includes/admin-help.php:160
 msgid "Carrying that knowledge <em>between</em> batches &mdash; remembering a correction so next year&rsquo;s copy of the same file matches on its own, managing the shorthand your filenames use, and the terms to ignore &mdash; is what WP Bulk Replace Pro adds. There is a link to it on the Review &amp; Resolve step."
 msgstr ""
 
@@ -1439,16 +1439,20 @@ msgstr ""
 msgid "Check one file:"
 msgstr ""
 
-#: includes/admin-help.php:207
+#: includes/admin-help.php:241
 msgid "Check the files are in the staging path shown above and end in .pdf, .doc or .docx."
 msgstr ""
 
-#: includes/admin-help.php:175
+#: includes/admin-help.php:209
 msgid "Check the meta field name is exactly right (it is case-sensitive) and that the post type actually has published posts using it. If the filenames and the titles share no words at all, matching has nothing to go on — rename the files closer to the titles, or set those rows by hand."
 msgstr ""
 
 #: includes/engine-services.php:894
 msgid "Choose a post type and the field that holds the file first."
+msgstr ""
+
+#: includes/admin-help.php:23
+msgid "Choose a topic below, or follow the steps in order. Expand a section for details."
 msgstr ""
 
 #: includes/admin-batch-detail.php:464
@@ -1477,7 +1481,7 @@ msgstr ""
 msgid "Clear filters"
 msgstr ""
 
-#: includes/admin-help.php:227
+#: includes/admin-help.php:261
 msgid "Clear your page cache and check in a private window. If it is genuinely wrong, the backup is still in the backups folder as long as you have not cleaned it up."
 msgstr ""
 
@@ -1497,7 +1501,7 @@ msgstr ""
 msgid "Combine Files (PDF only)"
 msgstr ""
 
-#: includes/admin-help.php:214
+#: includes/admin-help.php:248
 msgid "Combine Files fails"
 msgstr ""
 
@@ -1555,7 +1559,7 @@ msgstr ""
 msgid "Confirm new attachment"
 msgstr ""
 
-#: includes/admin-batch-detail.php:872 includes/admin-help.php:65
+#: includes/admin-batch-detail.php:872 includes/admin-help.php:87
 msgid "Confirmed (New Attachment)"
 msgstr ""
 
@@ -1567,7 +1571,7 @@ msgstr ""
 msgid "Conflict group"
 msgstr ""
 
-#: includes/admin-batch-detail.php:1268 includes/admin-batch-detail.php:1537 includes/admin-help.php:74
+#: includes/admin-batch-detail.php:1268 includes/admin-batch-detail.php:1537 includes/admin-help.php:96
 msgid "Conflicts"
 msgstr ""
 
@@ -1630,7 +1634,7 @@ msgstr ""
 msgid "Could not read that file, or it had no data rows. Accepted formats: .csv, .xlsx (first sheet only)."
 msgstr ""
 
-#: includes/edition-bootstrap.php:489
+#: includes/edition-bootstrap.php:492
 msgid "Could not verify that backups are private."
 msgstr ""
 
@@ -1761,7 +1765,7 @@ msgstr ""
 msgid "Deleting the backup for %s row"
 msgstr ""
 
-#: includes/admin-help.php:66
+#: includes/admin-help.php:88
 msgid "Deliberately excluded. Hidden from the table unless you activate the Skip filter."
 msgstr ""
 
@@ -1801,7 +1805,7 @@ msgstr ""
 msgid "Drag files here, or click to browse. Uploads start automatically, one at a time in the background."
 msgstr ""
 
-#: includes/admin-help.php:34
+#: includes/admin-help.php:52
 msgid "Drag files onto the drop zone or click it to browse. PDF, DOC and DOCX are accepted. Uploads run one file at a time in the background with a real progress bar, so a large batch won&rsquo;t hit PHP upload limits. Files already placed in the staging folder by FTP can be pulled in with the <strong>Pick Up Files</strong> button instead."
 msgstr ""
 
@@ -1817,7 +1821,7 @@ msgstr ""
 msgid "EXPOSED"
 msgstr ""
 
-#: includes/admin-help.php:86
+#: includes/admin-help.php:110
 msgid "Each action applies to the rows in your selection it can actually act on, and ignores the rest. Select everything and hit <strong>Backup &amp; Replace</strong> and it processes the unprocessed ones, leaving anything already done untouched. The button shows how many it will affect when that differs from your selection, and the confirmation says how many are being left alone."
 msgstr ""
 
@@ -1825,7 +1829,7 @@ msgstr ""
 msgid "Each backup is a plain copy of a file the plugin replaced; a file ending in .wpbr-protected beside it records its sha256 and the live path it came from."
 msgstr ""
 
-#: includes/admin-help.php:30
+#: includes/admin-help.php:46
 msgid "Each batch is four steps: <strong>Upload &rarr; Match &rarr; Review &amp; Resolve &rarr; Backup &amp; Replace</strong>. Click any step in the bar at the top to jump to it &mdash; nothing is locked. Completed steps show a checkmark; Review and Backup &amp; Replace show a red count when something needs you."
 msgstr ""
 
@@ -1841,7 +1845,7 @@ msgstr ""
 msgid "Each name is already in use, by a file in the folder or by another row in this batch. Nothing is overwritten: the existing file is left as it is. The numbers shown are what is expected now; WordPress picks the final one when each file is saved. To choose the names yourself, go back to Review & Resolve and use Bulk Rename, for example {title}.{ext}."
 msgstr ""
 
-#: includes/admin-help.php:107
+#: includes/admin-help.php:131
 msgid "Each row carries an eye icon to preview the staged file and an arrow icon to open the post&rsquo;s page in a new tab, so you can check what you are about to overwrite before committing. On the processed table there is also a document icon that opens the file <em>currently live</em> on that post &mdash; the quickest way to confirm a replacement actually took (clear your cache first, or open it in a private window)."
 msgstr ""
 
@@ -1857,7 +1861,7 @@ msgstr ""
 msgid "Earlier replacements"
 msgstr ""
 
-#: includes/admin-help.php:183
+#: includes/admin-help.php:217
 msgid "Either those posts genuinely have no file yet, or the wrong meta field is configured. Check one post in the editor before confirming a batch of new attachments."
 msgstr ""
 
@@ -1874,7 +1878,7 @@ msgstr ""
 msgid "Enter which %s this file is in. Counting starts at 1."
 msgstr ""
 
-#: includes/admin-help.php:140
+#: includes/admin-help.php:168
 msgid "Entries are kept in full and cannot be cleared from this screen. Use the Who did it filter to see only what a person, the Assistant or a connected app did."
 msgstr ""
 
@@ -1883,7 +1887,7 @@ msgstr ""
 msgid "Every file here is a plain copy of a file the plugin replaced; a file ending in %s beside it records its sha256 and the live path it came from."
 msgstr ""
 
-#: includes/admin-help.php:138
+#: includes/admin-help.php:166
 msgid "Every file processed, rolled back, verified or cleaned up is recorded under <strong>Activity Log</strong>, along with matching runs and reviewer imports. The on-screen log during a run is convenient but disappears; this one persists, so you can check what happened to a particular file days later."
 msgstr ""
 
@@ -1899,7 +1903,7 @@ msgstr ""
 msgid "Everything is already saved."
 msgstr ""
 
-#: includes/admin-help.php:174
+#: includes/admin-help.php:208
 msgid "Everything matched to obviously wrong posts"
 msgstr ""
 
@@ -1960,7 +1964,7 @@ msgstr ""
 msgid "Files"
 msgstr ""
 
-#: includes/admin-help.php:111
+#: includes/admin-help.php:135
 msgid "Files go through a few at a time in the background. While that happens the buttons in the toolbar are replaced by a progress bar, and because that toolbar sticks to the top of the screen it stays visible however far down the table you scroll. Alongside the bar you get a percentage, a count, a rough time remaining once it has enough to estimate from, and the name of the file being worked on. <strong>Show details</strong> opens the full running log underneath."
 msgstr ""
 
@@ -1992,7 +1996,7 @@ msgstr ""
 msgid "Filter by batch"
 msgstr ""
 
-#: includes/admin-help.php:139
+#: includes/admin-help.php:167
 msgid "Filter by batch, action, result, or search a filename. Failed rows are tinted, and the counts at the top tell you at a glance whether a run was clean. If a file did not do what you expected, this is the first place to look — the message column carries the exact reason it was skipped or failed."
 msgstr ""
 
@@ -2035,7 +2039,7 @@ msgstr ""
 msgid "Folders"
 msgstr ""
 
-#: includes/admin-help.php:108
+#: includes/admin-help.php:132
 msgid "For each file it backs up the current version, writes the new one, and refreshes the Media Library record."
 msgstr ""
 
@@ -2063,15 +2067,19 @@ msgstr ""
 msgid "General"
 msgstr ""
 
-#: includes/admin-help.php:131
+#: includes/admin-help.php:156 includes/admin-help.php:157
 msgid "Getting better over time"
+msgstr ""
+
+#: includes/admin-help.php:26 includes/admin-help.php:42
+msgid "Getting started"
 msgstr ""
 
 #: includes/admin-settings.php:474
 msgid "Give earlier replacements a version"
 msgstr ""
 
-#: includes/edition-bootstrap.php:563
+#: includes/edition-bootstrap.php:566
 msgid "Give the batch a label and click &ldquo;Start Batch&rdquo; &mdash; you land in that batch&rsquo;s wizard on the Upload step. See the Help page in the left menu for the full walkthrough."
 msgstr ""
 
@@ -2088,12 +2096,16 @@ msgstr ""
 msgid "Has a file"
 msgstr ""
 
-#: includes/admin-help.php:63
+#: includes/admin-help.php:85
 msgid "Has a post assigned and is ready to process."
 msgstr ""
 
-#: includes/admin-help.php:21 includes/edition-bootstrap.php:532
+#: includes/admin-help.php:21 includes/edition-bootstrap.php:535
 msgid "Help"
+msgstr ""
+
+#: includes/admin-help.php:24
+msgid "Help topics"
 msgstr ""
 
 #: includes/admin-batch-detail.php:1374
@@ -2144,11 +2156,11 @@ msgstr ""
 msgid "I already did"
 msgstr ""
 
-#: includes/admin-help.php:186
+#: includes/admin-help.php:220
 msgid "I clicked an action and nothing seemed to happen"
 msgstr ""
 
-#: includes/admin-help.php:222
+#: includes/admin-help.php:256
 msgid "I replaced a file but the old one still shows"
 msgstr ""
 
@@ -2156,7 +2168,7 @@ msgstr ""
 msgid "ID"
 msgstr ""
 
-#: includes/admin-help.php:72
+#: includes/admin-help.php:94
 msgid "If a matched post has nothing in the configured meta field, the row shows <strong>No existing file</strong> with a Confirm button instead of a filename. Confirming it means the tool will create a brand-new attachment and point the post&rsquo;s field at it, rather than overwriting something. This is deliberately a separate approval because it is a bigger change than swapping a file."
 msgstr ""
 
@@ -2164,15 +2176,15 @@ msgstr ""
 msgid "If it’s been useful, a short review on WordPress.org helps other people find it."
 msgstr ""
 
-#: includes/admin-help.php:43
+#: includes/admin-help.php:63
 msgid "If some of your files must never match certain posts however similar the wording, set up a <strong>variant group</strong> in Settings. A group names alternatives that are mutually exclusive &mdash; <code>desktop</code> / <code>mobile</code>, <code>english</code> / <code>spanish</code>, <code>2025</code> / <code>2026</code> &mdash; and a file showing one variant is never matched to a post showing another. Nothing is configured by default, and a group stays out of the way for any file it has no opinion about."
 msgstr ""
 
-#: includes/admin-help.php:167
+#: includes/admin-help.php:201
 msgid "If something looks wrong"
 msgstr ""
 
-#: includes/admin-help.php:75
+#: includes/admin-help.php:97
 msgid "If two files end up matched to the same post, they would overwrite each other &mdash; so Backup &amp; Replace is blocked until you fix it. Conflicted rows are tinted, explain what they collide with, and have a <strong>Show them</strong> link that highlights the whole group. A Conflicts filter chip appears while any exist."
 msgstr ""
 
@@ -2244,7 +2256,7 @@ msgstr ""
 msgid "It reports details about this server to anyone who is logged in as an administrator, and it was only meant for acceptance testing. Delete it:"
 msgstr ""
 
-#: includes/admin-help.php:203
+#: includes/admin-help.php:237
 msgid "Its backup was deleted during cleanup. The replacement stands; recovering the old file means finding it elsewhere."
 msgstr ""
 
@@ -2260,7 +2272,7 @@ msgstr ""
 msgid "Keep the new file"
 msgstr ""
 
-#: includes/admin-help.php:113
+#: includes/admin-help.php:137
 msgid "Keep the tab open while it runs &mdash; the browser will warn you if you try to leave. If it does stop partway (closed tab, dropped connection, server hiccup), nothing is left half-done: every file either completed or was never touched. The outstanding ones simply show as not-yet-processed again, so you select them and run once more. The toolbar stays on <em>Stopped</em> with the log open rather than quietly going back to normal, so an interrupted run is obvious."
 msgstr ""
 
@@ -2352,11 +2364,11 @@ msgstr ""
 msgid "Locations were checked again."
 msgstr ""
 
-#: includes/admin-help.php:187
+#: includes/admin-help.php:221
 msgid "Look at the toolbar — the buttons are replaced by a progress bar while a run is going. If it finished too fast to notice, check the Activity Log for what it did."
 msgstr ""
 
-#: includes/admin-help.php:182
+#: includes/admin-help.php:216
 msgid "Lots of rows show “No existing file”"
 msgstr ""
 
@@ -2368,7 +2380,7 @@ msgstr ""
 msgid "Low confidence"
 msgstr ""
 
-#: includes/admin-help.php:64
+#: includes/admin-help.php:86
 msgid "Low confidence or no match — wants a human decision."
 msgstr ""
 
@@ -2424,7 +2436,7 @@ msgstr ""
 msgid "Marking complete (%1$s of %2$s). Reloading…"
 msgstr ""
 
-#: includes/admin-batch-detail.php:36
+#: includes/admin-batch-detail.php:36 includes/admin-help.php:28
 msgid "Match"
 msgstr ""
 
@@ -2432,7 +2444,7 @@ msgstr ""
 msgid "Match at most 100 files at a time."
 msgstr ""
 
-#: includes/admin-batch-detail.php:870 includes/admin-help.php:63
+#: includes/admin-batch-detail.php:870 includes/admin-help.php:85
 msgid "Matched"
 msgstr ""
 
@@ -2460,7 +2472,7 @@ msgstr ""
 msgid "Matching complete: %1$s matched above threshold, %2$s need review."
 msgstr ""
 
-#: includes/admin-help.php:132
+#: includes/admin-help.php:158
 msgid "Matching here is deterministic: the same files and the same posts produce the same scores, every run. It does not learn from your corrections, and it does not quietly change its mind between batches — which is what makes a re-run safe."
 msgstr ""
 
@@ -2579,7 +2591,7 @@ msgstr ""
 msgid "Narrow by the matched post&rsquo;s own fields &mdash; for example process one category, or one supplier, at a time."
 msgstr ""
 
-#: includes/admin-batch-detail.php:871 includes/admin-help.php:64
+#: includes/admin-batch-detail.php:871 includes/admin-help.php:86
 msgid "Needs Review"
 msgstr ""
 
@@ -2599,7 +2611,7 @@ msgstr ""
 msgid "Never ask me"
 msgstr ""
 
-#: includes/admin-batch-detail.php:874 includes/admin-help.php:67
+#: includes/admin-batch-detail.php:874 includes/admin-help.php:89
 msgid "New Page Needed"
 msgstr ""
 
@@ -2693,7 +2705,7 @@ msgstr ""
 msgid "No matches"
 msgstr ""
 
-#: includes/admin-help.php:67
+#: includes/admin-help.php:89
 msgid "No post exists for this file yet; parked for separate content work."
 msgstr ""
 
@@ -2768,7 +2780,7 @@ msgstr ""
 msgid "Nothing here yet. Resolve some matches on the %s step first."
 msgstr ""
 
-#: includes/admin-help.php:195
+#: includes/admin-help.php:229
 msgid "Nothing is ticked. Select at least one row."
 msgstr ""
 
@@ -2849,15 +2861,15 @@ msgstr ""
 msgid "On your public pages: links to documents (PDF, Word, Excel and similar files) from your Media Library that WordPress builds for your theme, and links your theme prints through the plugin. Only for files this plugin has replaced."
 msgstr ""
 
-#: includes/admin-help.php:127
+#: includes/admin-help.php:151
 msgid "Once you have checked a file on the live site, select it and click <strong>Mark Verified</strong>. That is just a record of your own check &mdash; it changes nothing on the site."
 msgstr ""
 
-#: includes/admin-help.php:246
+#: includes/admin-help.php:282
 msgid "Once you have used WPBR Bulk Replace successfully and come back to it or run a second batch, it may ask on the Batches screen whether you would review it on WordPress.org. It never asks in your first session, more than once a session, or over an error, a dialog or a run in progress. This choice is for everyone on this site."
 msgstr ""
 
-#: includes/admin-help.php:83
+#: includes/admin-help.php:107
 msgid "One table holding every resolved file, at whatever stage it has reached. The <strong>Stage</strong> chips at the top split it into not-yet-processed, processed, and verified."
 msgstr ""
 
@@ -2896,7 +2908,7 @@ msgstr ""
 msgid "Open Backups location"
 msgstr ""
 
-#: includes/admin-help.php:191
+#: includes/admin-help.php:225
 msgid "Open the Activity Log and search its filename. The message column states exactly why it was skipped or failed."
 msgstr ""
 
@@ -2941,7 +2953,7 @@ msgstr ""
 msgid "Outside the web roots this site can learn. That does not prove that no web server maps the folder; if you are unsure, ask your host."
 msgstr ""
 
-#: includes/edition-bootstrap.php:562
+#: includes/edition-bootstrap.php:565
 msgid "Overview"
 msgstr ""
 
@@ -3008,7 +3020,7 @@ msgstr ""
 msgid "Post type:"
 msgstr ""
 
-#: includes/admin-help.php:71
+#: includes/admin-help.php:93
 msgid "Posts with no file yet"
 msgstr ""
 
@@ -3046,7 +3058,7 @@ msgstr ""
 msgid "Pro adds learned matching and add-ons. Pro installs as a second plugin; you enter its license key on this screen afterwards."
 msgstr ""
 
-#: includes/admin-help.php:96
+#: includes/admin-help.php:120
 msgid "Processing a selection"
 msgstr ""
 
@@ -3167,6 +3179,10 @@ msgstr ""
 msgid "Replace & rename"
 msgstr ""
 
+#: includes/admin-help.php:30
+msgid "Replace & roll back"
+msgstr ""
+
 #: includes/admin-batch-detail.php:3267 includes/admin-batch-detail.php:3412 includes/admin-log.php:23
 msgid "Replace file"
 msgstr ""
@@ -3233,6 +3249,10 @@ msgstr ""
 msgid "Reversing the rename also failed, so the database is left with the new table names but unverified contents. Do not process any batches."
 msgstr ""
 
+#: includes/admin-help.php:29
+msgid "Review"
+msgstr ""
+
 #: includes/admin-batch-detail.php:37
 msgid "Review & Resolve"
 msgstr ""
@@ -3248,7 +3268,7 @@ msgstr[1] ""
 msgid "Review changes saved."
 msgstr ""
 
-#: includes/admin-help.php:245
+#: includes/admin-help.php:280 includes/admin-help.php:281
 msgid "Review requests"
 msgstr ""
 
@@ -3292,7 +3312,7 @@ msgstr ""
 msgid "Roll back complete (%1$s of %2$s). Reloading…"
 msgstr ""
 
-#: includes/admin-help.php:124
+#: includes/admin-help.php:148
 msgid "Rollback restores the file, not anything else. If you edited the post afterwards, those edits stay. And rolling back a newly created attachment leaves that post with an empty file field again, which is correct but worth expecting."
 msgstr ""
 
@@ -3315,7 +3335,7 @@ msgstr ""
 msgid "Rolled back: the file this plugin created was removed and “%1$s” pointed back at %2$s"
 msgstr ""
 
-#: includes/admin-help.php:115
+#: includes/admin-help.php:139
 msgid "Rolling back"
 msgstr ""
 
@@ -3408,7 +3428,7 @@ msgstr ""
 msgid "Saving…"
 msgstr ""
 
-#: includes/admin-help.php:206
+#: includes/admin-help.php:240
 msgid "Scanned 0 files"
 msgstr ""
 
@@ -3457,7 +3477,7 @@ msgstr ""
 msgid "Select one or more rows to enable these actions."
 msgstr ""
 
-#: includes/admin-help.php:116
+#: includes/admin-help.php:140
 msgid "Select processed rows and click <strong>Roll Back</strong>. This genuinely reverses the change rather than just resetting a status:"
 msgstr ""
 
@@ -3469,11 +3489,11 @@ msgstr ""
 msgid "Send the file to whoever knows this content best, then import their filled-in copy &mdash; matches rows by staged filename and updates the match, status, and notes."
 msgstr ""
 
-#: includes/admin-help.php:79
+#: includes/admin-help.php:101
 msgid "Sending it to a reviewer"
 msgstr ""
 
-#: includes/admin-help.php:76
+#: includes/admin-help.php:98
 msgid "Separately, if two <em>different</em> posts share one file on the site, what happens depends on whether both are in this batch. If they are, each gets its own new copy named after itself instead of fighting over the shared one, and you will see a notice about it on the Backup &amp; Replace step."
 msgstr ""
 
@@ -3494,8 +3514,12 @@ msgstr ""
 msgid "Set the post type and meta field on the Match step first."
 msgstr ""
 
-#: includes/admin-help.php:143 includes/admin-settings.php:368 includes/edition-bootstrap.php:531
+#: includes/admin-help.php:172 includes/admin-help.php:173 includes/admin-settings.php:368 includes/edition-bootstrap.php:534
 msgid "Settings"
+msgstr ""
+
+#: includes/admin-help.php:32
+msgid "Settings & storage"
 msgstr ""
 
 #. translators: %s is a comma-separated list of option names.
@@ -3559,7 +3583,7 @@ msgstr ""
 msgid "Size in bytes"
 msgstr ""
 
-#: includes/admin-batch-detail.php:873 includes/admin-help.php:66
+#: includes/admin-batch-detail.php:873 includes/admin-help.php:88
 msgid "Skip"
 msgstr ""
 
@@ -3597,7 +3621,7 @@ msgstr ""
 msgid "Staged filename"
 msgstr ""
 
-#: includes/admin-help.php:69
+#: includes/admin-help.php:91
 msgid "Staged, Combined, Replaced, Verified and Cleaned Up also appear on rows but are set by the tool rather than chosen."
 msgstr ""
 
@@ -3614,7 +3638,7 @@ msgid "Staging folder path could not be resolved on disk."
 msgstr ""
 
 #. translators: %s is an absolute server path.
-#: includes/admin-help.php:160
+#: includes/admin-help.php:192
 msgid "Staging: <code>%s</code>"
 msgstr ""
 
@@ -3635,7 +3659,7 @@ msgstr ""
 msgid "Started by %s"
 msgstr ""
 
-#: includes/admin-batches.php:82 includes/admin-help.php:27
+#: includes/admin-batches.php:82 includes/admin-help.php:43
 msgid "Starting a batch"
 msgstr ""
 
@@ -3643,7 +3667,7 @@ msgstr ""
 msgid "Starting a batch, adding files, and what happens to files that share a name."
 msgstr ""
 
-#: includes/admin-batch-detail.php:1161 includes/admin-batch-detail.php:1166 includes/admin-batch-detail.php:1769 includes/admin-help.php:61
+#: includes/admin-batch-detail.php:1161 includes/admin-batch-detail.php:1166 includes/admin-batch-detail.php:1769 includes/admin-help.php:83
 msgid "Status"
 msgstr ""
 
@@ -3655,15 +3679,15 @@ msgstr ""
 msgid "Status:"
 msgstr ""
 
-#: includes/admin-help.php:59
+#: includes/admin-help.php:81
 msgid "Statuses"
 msgstr ""
 
-#: includes/admin-help.php:33
+#: includes/admin-help.php:50 includes/admin-help.php:51
 msgid "Step 1: Upload"
 msgstr ""
 
-#: includes/admin-help.php:36
+#: includes/admin-help.php:55 includes/admin-help.php:56
 msgid "Step 2: Match"
 msgstr ""
 
@@ -3671,11 +3695,11 @@ msgstr ""
 msgid "Step 2: Matching Configuration"
 msgstr ""
 
-#: includes/admin-batch-detail.php:1187 includes/admin-help.php:46
+#: includes/admin-batch-detail.php:1187 includes/admin-help.php:67 includes/admin-help.php:68
 msgid "Step 3: Review & Resolve"
 msgstr ""
 
-#: includes/admin-batch-detail.php:3148 includes/admin-help.php:82
+#: includes/admin-batch-detail.php:3148 includes/admin-help.php:105 includes/admin-help.php:106
 msgid "Step 4: Backup & Replace"
 msgstr ""
 
@@ -3709,7 +3733,7 @@ msgstr ""
 msgid "Switching this on destroys two things permanently, and they cannot be recovered:"
 msgstr ""
 
-#: includes/admin-help.php:169
+#: includes/admin-help.php:203
 msgid "Symptom"
 msgstr ""
 
@@ -3785,7 +3809,7 @@ msgstr[1] ""
 msgid "That is not a usable absolute path."
 msgstr ""
 
-#: includes/admin-help.php:179
+#: includes/admin-help.php:213
 msgid "That post is unpublished or deleted. Pick a different one."
 msgstr ""
 
@@ -3800,11 +3824,11 @@ msgstr[1] ""
 msgid "The Activity Log is kept in full and cannot be cleared here. Nothing was removed."
 msgstr ""
 
-#: includes/admin-help.php:194
+#: includes/admin-help.php:228
 msgid "The Backup & Replace button is grayed out"
 msgstr ""
 
-#: includes/admin-help.php:123
+#: includes/admin-help.php:147
 msgid "The Backup column tells you per row whether it can be undone. A replaced file needs its backup to still exist — if you have already deleted its backup, that row says so and can no longer be rolled back. Newly created attachments can always be undone."
 msgstr ""
 
@@ -3851,7 +3875,7 @@ msgstr ""
 msgid "The bundled copy could not be loaded, which should not happen in a released build."
 msgstr ""
 
-#: includes/admin-help.php:85
+#: includes/admin-help.php:109
 msgid "The buttons enable based on what you select"
 msgstr ""
 
@@ -3871,7 +3895,7 @@ msgstr ""
 msgid "The default folder inside your uploads folder."
 msgstr ""
 
-#: includes/admin-help.php:215
+#: includes/admin-help.php:249
 msgid "The error names every merge method it tried. Failing that, merge the files in another tool and upload the result as a single file."
 msgstr ""
 
@@ -3904,7 +3928,7 @@ msgstr ""
 msgid "The file was replaced under a new name, and the page now points at the new file. The old file is backed up."
 msgstr ""
 
-#: includes/admin-help.php:121
+#: includes/admin-help.php:145
 msgid "The filters are: by action type, by a text search on filename or post title, and a <strong>Custom Filter</strong> on the post&rsquo;s own fields &mdash; so you can process or roll back one category at a time. Filtering unticks anything that scrolls out of view, and Select All only takes what is currently shown, so you cannot act on rows you cannot see."
 msgstr ""
 
@@ -4006,7 +4030,7 @@ msgstr ""
 msgid "The folder's identity marker is missing, so it cannot be told apart from a different folder at the same path."
 msgstr ""
 
-#: includes/edition-bootstrap.php:572
+#: includes/edition-bootstrap.php:575
 msgid "The four steps"
 msgstr ""
 
@@ -4034,7 +4058,7 @@ msgstr ""
 msgid "The location marker could not be written, so the location was not changed."
 msgstr ""
 
-#: includes/admin-help.php:47
+#: includes/admin-help.php:69
 msgid "The main working screen. Each row shows the staged file, the post it matched, a confidence score, the destination filename, a status and a notes field."
 msgstr ""
 
@@ -4099,7 +4123,7 @@ msgstr ""
 msgid "The platform cache was not refreshed by WPBR Bulk Replace; visitors may keep seeing the old file until it expires."
 msgstr ""
 
-#: includes/admin-help.php:65
+#: includes/admin-help.php:87
 msgid "The post has no file yet and you have approved creating one. Set by its own button, not the dropdown."
 msgstr ""
 
@@ -4160,7 +4184,7 @@ msgstr ""
 msgid "The table rename failed, so no tables were changed and the legacy data is exactly as it was."
 msgstr ""
 
-#: includes/admin-help.php:112
+#: includes/admin-help.php:136
 msgid "The table updates as it goes rather than only at the end: each row&rsquo;s Action pill flips to <em>done</em>, <em>failed</em> or <em>skipped</em>, the row tints to match, and its checkbox clears. So you can watch it work down the list, and a failure stands out immediately instead of being buried in the log."
 msgstr ""
 
@@ -4177,7 +4201,7 @@ msgstr ""
 msgid "The test files could not be written, so the folder could not be asked about."
 msgstr ""
 
-#: includes/admin-help.php:29
+#: includes/admin-help.php:45
 msgid "The trash icon on a batch deletes it, after a confirmation screen that lets you decide what goes with it &mdash; the staged copies of the uploaded files, the backups of the versions it replaced, and its Activity Log entries are each optional. Deleting a batch <strong>does not undo anything already done to the site</strong>: replaced files stay replaced. If a batch has processed files you might want to reverse, roll them back before deleting, because you lose that ability once the batch is gone."
 msgstr ""
 
@@ -4185,11 +4209,11 @@ msgstr ""
 msgid "The web server can no longer write to the folder."
 msgstr ""
 
-#: includes/admin-help.php:42
+#: includes/admin-help.php:62
 msgid "Then click <strong>Run Matching</strong>. Each filename is compared against every published post of that type &mdash; against the post title, and against the filename already attached to it &mdash; and scored."
 msgstr ""
 
-#: includes/admin-help.php:199
+#: includes/admin-help.php:233
 msgid "There are unresolved conflicts — the step shows which. Fix or skip them and it unblocks."
 msgstr ""
 
@@ -4236,7 +4260,7 @@ msgstr ""
 msgid "They are tried in this order, and the first one that works is used."
 msgstr ""
 
-#: includes/edition-bootstrap.php:582
+#: includes/edition-bootstrap.php:585
 msgid "Things to watch"
 msgstr ""
 
@@ -4312,7 +4336,7 @@ msgid "This is the only verified copy of the original file. WPBR Bulk Replace wi
 msgstr ""
 
 #. translators: %s is a folder name.
-#: includes/edition-bootstrap.php:485
+#: includes/edition-bootstrap.php:488
 msgid "This often means loopback requests are blocked, or the site sits behind HTTP auth or a firewall &mdash; common on staging. Check by hand: open a file from <code>%s</code> in a private window. If it downloads, the folder needs denying in the server config."
 msgstr ""
 
@@ -4355,7 +4379,7 @@ msgstr ""
 msgid "This site already has batches or backups; an administrator must confirm the change of location."
 msgstr ""
 
-#: includes/admin-help.php:24
+#: includes/admin-help.php:39
 msgid "This tool takes a folder of new files, works out which existing post each one belongs to, lets you review and correct those decisions, then backs up and replaces the live files. Nothing touches the live site until you reach Backup &amp; Replace, and every replacement keeps a backup you delete on your own schedule."
 msgstr ""
 
@@ -4376,7 +4400,7 @@ msgstr ""
 msgid "Tick a field to load its values, then pick a value to narrow the table. Fields with unusable values (URLs, long text, lists) are skipped automatically."
 msgstr ""
 
-#: includes/admin-help.php:97
+#: includes/admin-help.php:121
 msgid "Tick the rows you want and click <strong>Backup &amp; Replace</strong>. You do not have to do the whole batch at once &mdash; run one file first, check it on the live site, then come back and do the rest. Running it repeatedly is fine; each pass only touches what you selected."
 msgstr ""
 
@@ -4408,7 +4432,11 @@ msgstr ""
 msgid "Tried the PHP Imagick extension, FPDI, a LibMergePDF-based vendor library, Ghostscript, and pdftk — none worked on this server. Ask your server admin which of these is available, or merge these files locally and re-upload the result as one file."
 msgstr ""
 
-#: includes/admin-help.php:37
+#: includes/admin-help.php:200 includes/admin-help.php:33
+msgid "Troubleshooting"
+msgstr ""
+
+#: includes/admin-help.php:57
 msgid "Two things to set:"
 msgstr ""
 
@@ -4473,7 +4501,7 @@ msgid_plural "Updated %s rows"
 msgstr[0] ""
 msgstr[1] ""
 
-#: includes/admin-batch-detail.php:35 includes/admin-log.php:33
+#: includes/admin-batch-detail.php:35 includes/admin-help.php:27 includes/admin-log.php:33
 msgid "Upload"
 msgstr ""
 
@@ -4489,7 +4517,7 @@ msgstr ""
 msgid "Uploading through the browser versus dropping files into the staging folder, and what file types are accepted."
 msgstr ""
 
-#: includes/admin-help.php:219
+#: includes/admin-help.php:253
 msgid "Use Undo in the Import history table on Review & Resolve."
 msgstr ""
 
@@ -4509,7 +4537,7 @@ msgstr ""
 msgid "Usually means Ghostscript is missing, which ImageMagick needs in order to read PDFs. Installing Ghostscript fixes this and also gives a better method than this one."
 msgstr ""
 
-#: includes/admin-help.php:223
+#: includes/admin-help.php:257
 msgid "Usually the replacement worked and a browser, a caching plugin or a CDN is showing a saved copy. On the Backup & Replace step, click the document icon beside the matched post: it always opens the newest file. If that is the new file, clear your page cache and CDN and reload. Links typed into your content, images, audio and video do not get a version marker."
 msgstr ""
 
@@ -4534,11 +4562,11 @@ msgstr ""
 msgid "Verified by the mount table (%s)"
 msgstr ""
 
-#: includes/admin-help.php:126
+#: includes/admin-help.php:150
 msgid "Verifying and cleaning up"
 msgstr ""
 
-#: includes/edition-bootstrap.php:578
+#: includes/edition-bootstrap.php:581
 msgid "Verifying and deleting backups happen on that same screen once rows are processed."
 msgstr ""
 
@@ -4554,7 +4582,7 @@ msgstr ""
 msgid "WP Bulk Replace was not deleted"
 msgstr ""
 
-#: includes/admin-style.php:79 includes/edition-bootstrap.php:499
+#: includes/admin-style.php:79 includes/edition-bootstrap.php:502
 msgid "WPBR Bulk Replace"
 msgstr ""
 
@@ -4617,7 +4645,7 @@ msgstr ""
 msgid "What a merged file is like on each of these"
 msgstr ""
 
-#: includes/admin-help.php:110
+#: includes/admin-help.php:134
 msgid "What a run looks like"
 msgstr ""
 
@@ -4641,7 +4669,7 @@ msgstr ""
 msgid "What is on your site"
 msgstr ""
 
-#: includes/admin-help.php:61
+#: includes/admin-help.php:83
 msgid "What it means"
 msgstr ""
 
@@ -4653,7 +4681,7 @@ msgstr ""
 msgid "What the reviewer should edit"
 msgstr ""
 
-#: includes/admin-help.php:169
+#: includes/admin-help.php:203
 msgid "What to check"
 msgstr ""
 
@@ -4677,11 +4705,11 @@ msgstr ""
 msgid "When you replace a file, its web address usually stays the same. Some browsers and caching services may continue showing the previous version."
 msgstr ""
 
-#: includes/admin-help.php:122
+#: includes/admin-help.php:146
 msgid "Where a backup still exists, <strong>Backup kept</strong> is a link &mdash; it opens the previous version of the file, so you can compare old against new before deciding whether to keep the replacement or roll it back."
 msgstr ""
 
-#: includes/admin-help.php:157
+#: includes/admin-help.php:188 includes/admin-help.php:189
 msgid "Where files live"
 msgstr ""
 
@@ -4705,7 +4733,7 @@ msgstr ""
 msgid "Why a replacement is refused when the destination file is also used by a post outside the batch, and the three ways to resolve it."
 msgstr ""
 
-#: includes/admin-help.php:237
+#: includes/admin-help.php:271
 msgid "Why am I still seeing the old file after replacing it?"
 msgstr ""
 
@@ -4725,7 +4753,7 @@ msgstr ""
 msgid "Why two files matched to one post block the run, and how to resolve the conflict."
 msgstr ""
 
-#: includes/admin-help.php:94
+#: includes/admin-help.php:118
 msgid "Working through a long list: click the Staged file or matched-post heading to sort A to Z, click again for Z to A, and a third time to return to the original order. Tick one box, then hold Shift and tick another to select every shown row in between (it follows the filter and sort you have on)."
 msgstr ""
 
@@ -4777,7 +4805,7 @@ msgstr ""
 msgid "Your changes were saved, but matching was not re-run. Re-running needs your confirmation, and the confirmation window did not open. Reload the page and try again."
 msgstr ""
 
-#: includes/admin-help.php:133
+#: includes/admin-help.php:159
 msgid "Your corrections are still not throwaway work within a batch: rows you set by hand are protected, so <strong>Refresh Matching</strong> never overwrites a decision you already made."
 msgstr ""
 
@@ -4792,7 +4820,7 @@ msgid_plural "Your site has %s post types."
 msgstr[0] ""
 msgstr[1] ""
 
-#: includes/admin-help.php:211
+#: includes/admin-help.php:245
 msgid "Your upload account and the web server’s PHP user may differ. Ask whoever runs the server to confirm both can write there."
 msgstr ""
 

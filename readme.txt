@@ -2,9 +2,9 @@
 Contributors: bohdansmaha
 Tags: pdf, documents, media, bulk replace, custom fields
 Requires at least: 6.0
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.4.2
+Stable tag: 1.4.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -195,6 +195,9 @@ Privately, never in the support forum: email hello@wpbulkreplace.com with "Secur
 
 == Changelog ==
 
+= 1.4.3 =
+* Fix misleading private storage warnings when the storage safety gate already permits the operation. Confirmed exposure still blocks operations.
+
 = 1.4.2 =
 * New: Bulk Replace &rarr; Settings can show a Cloud Storage tab when the Cloud Storage add-on provides one. Nothing changes without that add-on.
 * New: for add-ons, a Start Batch option and a way to continue the start elsewhere. Nothing changes unless an add-on uses it.
@@ -249,6 +252,9 @@ Privately, never in the support forum: email hello@wpbulkreplace.com with "Secur
 * Deleting the plugin from the Plugins screen completes without error.
 
 == Upgrade Notice ==
+
+= 1.4.3 =
+Corrects misleading private storage warnings without weakening storage safety checks.
 
 = 1.4.2 =
 Adds a Cloud Storage tab in Settings for sites that use the Cloud Storage add-on, and a Start Batch option that add-ons can use. No settings to change; your batches, backups and rules are untouched.

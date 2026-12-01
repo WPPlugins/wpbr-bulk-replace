@@ -1092,3 +1092,22 @@
 		min-height: 44px;
 	}
 }
+
+
+/* Help: compact topic index and native, keyboard-accessible disclosure sections. */
+.wpbr-admin .wpbr-help{max-width:1000px;margin-top:16px}
+.wpbr-admin .wpbr-help-intro{font-size:14px;color:#45566c}
+.wpbr-admin .wpbr-help-nav{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 22px}
+.wpbr-admin .wpbr-help-nav a{display:inline-flex;align-items:center;min-height:36px;padding:0 13px;border:1px solid #cbd9eb;border-radius:20px;background:#fff;color:#0057c7;text-decoration:none;font-weight:600}
+.wpbr-admin .wpbr-help-nav a:hover,.wpbr-admin .wpbr-help-nav a:focus-visible{background:#edf5ff;border-color:#006df5}
+.wpbr-admin .wpbr-help-topic{border:1px solid #c9d9ee;border-radius:8px;background:#fff;margin:0 0 12px;overflow:hidden;scroll-margin-top:50px}
+.wpbr-admin .wpbr-help-topic>summary{cursor:pointer;display:list-item;list-style:revert;padding:16px 20px;background:#eef5fd;font-size:16px;font-weight:700;color:#122746}
+.wpbr-admin .wpbr-help-topic>summary::marker{color:#0057c7}
+.wpbr-admin .wpbr-help-topic[open]>summary{border-bottom:1px solid #d6e2f1}
+.wpbr-admin .wpbr-help-topic-body{padding:12px 22px 24px;line-height:1.65}
+.wpbr-admin .wpbr-help-topic-body h2,.wpbr-admin .wpbr-help-topic-body h3{font-size:18px;margin:14px 0}
+.wpbr-admin .wpbr-help-topic-body h4{font-size:15px;margin:20px 0 8px}
+.wpbr-admin .wpbr-help-topic-body table{margin:14px 0;max-width:100%}
+.wpbr-admin .wpbr-help-topic-body ul{list-style:disc;margin-left:24px}
+.wpbr-admin .wpbr-help-topic:target{outline:2px solid #006df5;outline-offset:2px}
+@media(max-width:782px){.wpbr-admin .wpbr-help-topic-body{padding:10px 14px 18px}.wpbr-admin .wpbr-help-topic>summary{padding:14px}.wpbr-admin .wpbr-help-nav a{min-height:44px}}

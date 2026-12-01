@@ -60,7 +60,7 @@ function wpbr_render_privacy_notices() {
                 wpbr_render_delete_exposed_backups_form();
                 echo '</div>';
             }
-        } elseif ($status === 'unknown' && $which === 'staging') {
+        } elseif ($status === 'unknown' && $which === 'staging' && !wpbr_privacy_gate('staging')['allow']) {
             // The backups folder's warning is the long-standing one in wp-bulk-replace.php; staging had none.
             echo '<div class="notice notice-warning"><p><strong>' . esc_html__('Could not verify that the staging folder is private.', 'wpbr-bulk-replace') . '</strong> '
                 . esc_html(isset($verdict['detail']) ? $verdict['detail'] : '') . ' '

@@ -19,20 +19,40 @@ function wpbr_render_help_page() {
 
     echo "<div class=\"wrap wpbr-admin\">";
     wpbr_admin_header_print(__('Help', 'wpbr-bulk-replace'));
-    echo "<div style=\"max-width:900px;\">";
+    echo '<div class="wpbr-help">';
+    echo '<p class="wpbr-help-intro">' . esc_html__('Choose a topic below, or follow the steps in order. Expand a section for details.', 'wpbr-bulk-replace') . '</p>';
+    echo '<nav class="wpbr-help-nav" aria-label="' . esc_attr__('Help topics', 'wpbr-bulk-replace') . '">';
+    foreach (array(
+        'wpbr-help-start' => __('Getting started', 'wpbr-bulk-replace'),
+        'wpbr-help-upload' => __('Upload', 'wpbr-bulk-replace'),
+        'wpbr-help-match' => __('Match', 'wpbr-bulk-replace'),
+        'wpbr-help-review' => __('Review', 'wpbr-bulk-replace'),
+        'wpbr-help-replace' => __('Replace & roll back', 'wpbr-bulk-replace'),
+        'wpbr-help-activity' => __('Activity Log', 'wpbr-bulk-replace'),
+        'wpbr-help-settings' => __('Settings & storage', 'wpbr-bulk-replace'),
+        'wpbr-help-troubleshoot' => __('Troubleshooting', 'wpbr-bulk-replace'),
+    ) as $id => $label) {
+        echo '<a href="#' . esc_attr($id) . '">' . esc_html($label) . '</a>';
+    }
+    echo '</nav>';
 
     echo "<p>" . wp_kses_post(__('This tool takes a folder of new files, works out which existing post each one belongs to, lets you review and correct those decisions, then backs up and replaces the live files. Nothing touches the live site until you reach Backup &amp; Replace, and every replacement keeps a backup you delete on your own schedule.', 'wpbr-bulk-replace')) . "</p>";
 
     // ---------- Getting started ----------
+    echo '<details id="wpbr-help-start" class="wpbr-help-topic" open><summary>' . esc_html__('Getting started', 'wpbr-bulk-replace') . '</summary><div class="wpbr-help-topic-body">';
     echo "<h2>" . esc_html__('Starting a batch', 'wpbr-bulk-replace') . "</h2>";
     echo "<p>" . wp_kses_post(__('<strong>Bulk Replace</strong> opens the list of batches, each with a progress bar showing how far through it is. Click <strong>Add New Batch</strong>, give it a label, and <strong>Start Batch</strong> drops you into the wizard.', 'wpbr-bulk-replace')) . "</p>";
     echo "<p>" . wp_kses_post(__('The trash icon on a batch deletes it, after a confirmation screen that lets you decide what goes with it &mdash; the staged copies of the uploaded files, the backups of the versions it replaced, and its Activity Log entries are each optional. Deleting a batch <strong>does not undo anything already done to the site</strong>: replaced files stay replaced. If a batch has processed files you might want to reverse, roll them back before deleting, because you lose that ability once the batch is gone.', 'wpbr-bulk-replace')) . "</p>";
     echo "<p>" . wp_kses_post(__('Each batch is four steps: <strong>Upload &rarr; Match &rarr; Review &amp; Resolve &rarr; Backup &amp; Replace</strong>. Click any step in the bar at the top to jump to it &mdash; nothing is locked. Completed steps show a checkmark; Review and Backup &amp; Replace show a red count when something needs you.', 'wpbr-bulk-replace')) . "</p>";
 
     // ---------- Steps ----------
+    echo "</div></details>";
+    echo '<details id="wpbr-help-upload" class="wpbr-help-topic"><summary>' . esc_html__('Step 1: Upload', 'wpbr-bulk-replace') . '</summary><div class="wpbr-help-topic-body">';
     echo "<h3>" . esc_html__('Step 1: Upload', 'wpbr-bulk-replace') . "</h3>";
     echo "<p>" . wp_kses_post(__('Drag files onto the drop zone or click it to browse. PDF, DOC and DOCX are accepted. Uploads run one file at a time in the background with a real progress bar, so a large batch won&rsquo;t hit PHP upload limits. Files already placed in the staging folder by FTP can be pulled in with the <strong>Pick Up Files</strong> button instead.', 'wpbr-bulk-replace')) . "</p>";
 
+    echo "</div></details>";
+    echo '<details id="wpbr-help-match" class="wpbr-help-topic"><summary>' . esc_html__('Step 2: Match', 'wpbr-bulk-replace') . '</summary><div class="wpbr-help-topic-body">';
     echo "<h3>" . esc_html__('Step 2: Match', 'wpbr-bulk-replace') . "</h3>";
     echo "<p>" . esc_html__('Two things to set:', 'wpbr-bulk-replace') . "</p>";
     echo "<ul style=\"list-style:disc;margin-left:20px;\">";
@@ -43,6 +63,8 @@ function wpbr_render_help_page() {
     echo "<p>" . wp_kses_post(__('If some of your files must never match certain posts however similar the wording, set up a <strong>variant group</strong> in Settings. A group names alternatives that are mutually exclusive &mdash; <code>desktop</code> / <code>mobile</code>, <code>english</code> / <code>spanish</code>, <code>2025</code> / <code>2026</code> &mdash; and a file showing one variant is never matched to a post showing another. Nothing is configured by default, and a group stays out of the way for any file it has no opinion about.', 'wpbr-bulk-replace')) . "</p>";
     echo "<p>" . wp_kses_post(__('<strong>Re-running is safe.</strong> Rows you set by hand are left alone, as are anything marked Skip, New Page Needed, Confirmed (New Attachment), or already combined, replaced or verified. Only rows still carrying an automatic match get re-matched. There&rsquo;s a <strong>Refresh Matching</strong> button on Review &amp; Resolve too, which saves your pending edits first and then re-matches.', 'wpbr-bulk-replace')) . "</p>";
 
+    echo "</div></details>";
+    echo '<details id="wpbr-help-review" class="wpbr-help-topic"><summary>' . esc_html__('Step 3: Review & Resolve', 'wpbr-bulk-replace') . '</summary><div class="wpbr-help-topic-body">';
     echo "<h3>" . esc_html__('Step 3: Review & Resolve', 'wpbr-bulk-replace') . "</h3>";
     echo "<p>" . esc_html__('The main working screen. Each row shows the staged file, the post it matched, a confidence score, the destination filename, a status and a notes field.', 'wpbr-bulk-replace') . "</p>";
     echo "<ul style=\"list-style:disc;margin-left:20px;\">";
@@ -79,6 +101,8 @@ function wpbr_render_help_page() {
     echo "<h4>" . esc_html__('Sending it to a reviewer', 'wpbr-bulk-replace') . "</h4>";
     echo "<p>" . wp_kses_post(__('<strong>Download CSV</strong> opens a window with instructions and a copyable email before the download starts, so whoever you send it to knows exactly which columns to edit. <strong>Import File</strong> takes their CSV or XLSX back and matches rows by filename. Imports never overwrite work that is already combined, replaced or verified, and every import is listed in an <strong>Import history</strong> table with an Undo button &mdash; so a bad import is one click to reverse, however long ago you noticed.', 'wpbr-bulk-replace')) . "</p>";
 
+    echo "</div></details>";
+    echo '<details id="wpbr-help-replace" class="wpbr-help-topic"><summary>' . esc_html__('Step 4: Backup & Replace', 'wpbr-bulk-replace') . '</summary><div class="wpbr-help-topic-body">';
     echo "<h3>" . esc_html__('Step 4: Backup & Replace', 'wpbr-bulk-replace') . "</h3>";
     echo "<p>" . wp_kses_post(__('One table holding every resolved file, at whatever stage it has reached. The <strong>Stage</strong> chips at the top split it into not-yet-processed, processed, and verified.', 'wpbr-bulk-replace')) . "</p>";
 
@@ -128,18 +152,24 @@ function wpbr_render_help_page() {
     echo "<p>" . wp_kses_post(__('<strong>Delete Backups</strong> then removes the backups for verified rows. This is the one irreversible action in the tool: after it, those rows can no longer be rolled back. Rows you have not marked verified are refused, so cleaning up is always two deliberate steps. Backups are never removed on a timer &mdash; leave them as long as you like.', 'wpbr-bulk-replace')) . "</p>";
 
     // ---------- Getting better over time ----------
+    echo "</div></details>";
+    echo '<details id="wpbr-help-improve" class="wpbr-help-topic"><summary>' . esc_html__('Getting better over time', 'wpbr-bulk-replace') . '</summary><div class="wpbr-help-topic-body">';
     echo "<hr><h2>" . esc_html__('Getting better over time', 'wpbr-bulk-replace') . "</h2>";
     echo "<p>" . esc_html__('Matching here is deterministic: the same files and the same posts produce the same scores, every run. It does not learn from your corrections, and it does not quietly change its mind between batches — which is what makes a re-run safe.', 'wpbr-bulk-replace') . "</p>";
     echo "<p>" . wp_kses_post(__('Your corrections are still not throwaway work within a batch: rows you set by hand are protected, so <strong>Refresh Matching</strong> never overwrites a decision you already made.', 'wpbr-bulk-replace')) . "</p>";
     echo "<p>" . wp_kses_post(__('Carrying that knowledge <em>between</em> batches &mdash; remembering a correction so next year&rsquo;s copy of the same file matches on its own, managing the shorthand your filenames use, and the terms to ignore &mdash; is what WP Bulk Replace Pro adds. There is a link to it on the Review &amp; Resolve step.', 'wpbr-bulk-replace')) . "</p>";
 
     // ---------- Activity log ----------
+    echo "</div></details>";
+    echo '<details id="wpbr-help-activity" class="wpbr-help-topic"><summary>' . esc_html__('Activity Log', 'wpbr-bulk-replace') . '</summary><div class="wpbr-help-topic-body">';
     echo "<hr><h2>" . esc_html__('Activity Log', 'wpbr-bulk-replace') . "</h2>";
     echo "<p>" . wp_kses_post(__('Every file processed, rolled back, verified or cleaned up is recorded under <strong>Activity Log</strong>, along with matching runs and reviewer imports. The on-screen log during a run is convenient but disappears; this one persists, so you can check what happened to a particular file days later.', 'wpbr-bulk-replace')) . "</p>";
     echo "<p>" . esc_html__('Filter by batch, action, result, or search a filename. Failed rows are tinted, and the counts at the top tell you at a glance whether a run was clean. If a file did not do what you expected, this is the first place to look — the message column carries the exact reason it was skipped or failed.', 'wpbr-bulk-replace') . "</p>";
     echo "<p class=\"description\">" . esc_html__('Entries are kept in full and cannot be cleared from this screen. Use the Who did it filter to see only what a person, the Assistant or a connected app did.', 'wpbr-bulk-replace') . "</p>";
 
     // ---------- Settings ----------
+    echo "</div></details>";
+    echo '<details id="wpbr-help-settings" class="wpbr-help-topic"><summary>' . esc_html__('Settings', 'wpbr-bulk-replace') . '</summary><div class="wpbr-help-topic-body">';
     echo "<hr><h2>" . esc_html__('Settings', 'wpbr-bulk-replace') . "</h2>";
     echo "<ul style=\"list-style:disc;margin-left:20px;\">";
     echo "<li>" . wp_kses_post(__('<strong>Filename when replacing</strong> &mdash; <em>Keep</em> overwrites each file in place so its URL never changes. <em>Rename</em> gives every file a consistent name from the template instead, which is the one you want when the existing filenames are a mess; the URL changes and the old file is left on the server. This only sets the default &mdash; any row can be overridden on the Review step.', 'wpbr-bulk-replace')) . "</li>";
@@ -154,6 +184,8 @@ function wpbr_render_help_page() {
     echo "<li>" . wp_kses_post(__('<strong>Combine Files</strong> &mdash; show the PDF merge action. Needs a working merge method on the server; FPDI ships with the plugin and covers most cases.', 'wpbr-bulk-replace')) . "</li>";
     echo "</ul>";
 
+    echo "</div></details>";
+    echo '<details id="wpbr-help-storage" class="wpbr-help-topic"><summary>' . esc_html__('Where files live', 'wpbr-bulk-replace') . '</summary><div class="wpbr-help-topic-body">';
     echo "<h2>" . esc_html__('Where files live', 'wpbr-bulk-replace') . "</h2>";
     echo "<p>";
     /* translators: %s is an absolute server path. */
@@ -164,6 +196,8 @@ function wpbr_render_help_page() {
     echo "</p>";
 
     // ---------- Troubleshooting ----------
+    echo "</div></details>";
+    echo '<details id="wpbr-help-troubleshoot" class="wpbr-help-topic"><summary>' . esc_html__('Troubleshooting', 'wpbr-bulk-replace') . '</summary><div class="wpbr-help-topic-body">';
     echo "<hr><h2>" . esc_html__('If something looks wrong', 'wpbr-bulk-replace') . "</h2>";
     echo "<table class=\"widefat striped\">";
     echo "<thead><tr><th scope=\"col\" style=\"width:34%;\">" . esc_html__('Symptom', 'wpbr-bulk-replace') . "</th><th scope=\"col\">" . esc_html__('What to check', 'wpbr-bulk-replace') . "</th></tr></thead>";
@@ -242,6 +276,8 @@ function wpbr_render_help_page() {
     // WordPress.org listing, this says nothing about reviews at all.
     $wpbr_preference = wpbr_advocacy_preference_html();
     if ($wpbr_preference !== '') {
+    echo "</div></details>";
+    echo '<details id="wpbr-help-reviews" class="wpbr-help-topic"><summary>' . esc_html__('Review requests', 'wpbr-bulk-replace') . '</summary><div class="wpbr-help-topic-body">';
         echo "<hr><h2>" . esc_html__('Review requests', 'wpbr-bulk-replace') . "</h2>";
         echo "<p>" . esc_html__('Once you have used WPBR Bulk Replace successfully and come back to it or run a second batch, it may ask on the Batches screen whether you would review it on WordPress.org. It never asks in your first session, more than once a session, or over an error, a dialog or a run in progress. This choice is for everyone on this site.', 'wpbr-bulk-replace') . "</p>";
         // Built from escaped parts by wpbr_advocacy_preference_html(), and held
@@ -249,5 +285,9 @@ function wpbr_render_help_page() {
         echo wp_kses($wpbr_preference, wpbr_advocacy_preference_allowed_html());
     }
 
+    echo "</div></details>";
+    // Progressive enhancement only: the summary controls remain fully usable without JS.
+    // A topic-index link opens its target before the browser follows the fragment.
+    wp_print_inline_script_tag("(function(){var n=document.querySelector('.wpbr-help-nav');if(!n)return;n.addEventListener('click',function(e){var a=e.target.closest('a');if(!a||!n.contains(a))return;var h=a.getAttribute('href')||'';if(h.indexOf('#wpbr-help-')!==0)return;var d=document.getElementById(h.slice(1));if(d&&d.tagName==='DETAILS')d.open=true;});})();");
     echo "</div></div>";
 }

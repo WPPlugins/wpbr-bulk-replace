@@ -42,7 +42,7 @@ define('WPBR_PLUGIN_URL', plugin_dir_url(WPBRDIR_PLUGIN_FILE));
  * at runtime means `get_plugin_data()`, which is admin-only and reads the file
  * on every load. `tests/PackagingTest.php` asserts the two agree.
  */
-define('WPBR_VERSION', '1.4.2');
+define('WPBR_VERSION', '1.4.3');
 
 define('WPBR_DB_VERSION', '3.1');
 // Bump to re-run directory hardening on every existing install.
@@ -469,7 +469,10 @@ function wpbr_admin_warnings() {
                 __('Backups are copies of live documents, so anyone who guesses a filename can download them. The plugin writes <code>.htaccess</code> and <code>web.config</code> rules, but those are ignored by nginx &mdash; ask whoever runs the server to deny access to <code>%s</code>, or move the folder outside <code>uploads</code> using the Backups folder setting.', 'wpbr-bulk-replace'),
                 esc_html(basename(wpbr_backups_dir()))
             )) . '</p></div>';
-    } elseif ($status === 'unknown') {
+    } elseif ($status === 'unknown' && !wpbr_privacy_gate('backups')['allow']) {
+        // Show uncertainty only when it actually prevents safe backups. A host-pinned,
+        // site-and-path-specific deployer attestation may authorize this directory
+        // despite loopback being unavailable; the measured exposed case above still warns.
         // Silence here would read as a pass, which is the failure mode the
         // check exists to prevent.
         $advice = (isset($exposure['reason']) && $exposure['reason'] === 'unmappable')
