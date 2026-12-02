@@ -4,7 +4,7 @@ Tags: pdf, documents, media, bulk replace, custom fields
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.4.3
+Stable tag: 1.4.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -195,6 +195,13 @@ Privately, never in the support forum: email hello@wpbulkreplace.com with "Secur
 
 == Changelog ==
 
+= 1.4.4 =
+* Fixed: when a replacement creates a new file for a row, rolling the row back now checks that the file is exactly the one created before it is removed, restores the field first, and refuses to delete a file that anything else still uses. A write that fails part-way is recovered instead of leaving an orphan file or a half-changed row.
+* Fixed: the storage notices for the staging and backup folders are shown once instead of twice, without weakening any privacy check.
+* Fixed: confirmation windows scroll on small screens, the match chips and "From a previous decision" labels stay readable, undoing an import is confirmed in the page, and the conflict count updates after a save.
+* New: the Activity Log can list changes that an add-on records. Nothing changes without such an add-on.
+* Tested up to WordPress 7.2. Database version 3.2 adds three columns for the created-file record; they are added automatically and existing batches are untouched.
+
 = 1.4.3 =
 * Fix misleading private storage warnings when the storage safety gate already permits the operation. Confirmed exposure still blocks operations.
 
@@ -252,6 +259,9 @@ Privately, never in the support forum: email hello@wpbulkreplace.com with "Secur
 * Deleting the plugin from the Plugins screen completes without error.
 
 == Upgrade Notice ==
+
+= 1.4.4 =
+Makes rolling back newly attached files safer and shows storage notices once. The database gets three small additive columns on update; your batches, backups and rules are untouched.
 
 = 1.4.3 =
 Corrects misleading private storage warnings without weakening storage safety checks.

@@ -52,6 +52,33 @@ function wpbr_log_result_label($result) {
     return isset($labels[$result]) ? $labels[$result] : ucfirst(str_replace('_', ' ', (string) $result));
 }
 
+/**
+ * The other histories shown in this log (read-only views over a ledger another part of the plugin keeps; this file writes nothing for them).
+ * An add-on registers one with the filter `wpbr_log_extra_sources`:
+ *
+ *   id => array(
+ *     'label' => 'Document Explorer',
+ *     'count' => function ( array $filters ): int,
+ *     'rows'  => function ( array $filters, int $limit ): array,   // the newest $limit rows, newest first
+ *   )
+ *
+ * `$filters` holds `result` (success|skipped|failed|info or ''), `who` (person|assistant|agent or '') and `search`. A row is
+ * array( 'ts' => unix time, 'action' => text, 'subject' => text, 'detail' => text, 'result' => success|skipped|failed|info, 'result_label' => text,
+ * 'who' => text, 'url' => details address, 'url_label' => text ). The source decides who may see its rows (it returns none for anyone else).
+ *
+ * @return array<string,array>
+ */
+function wpbr_log_extra_sources() {
+    $out = array();
+    foreach ((array) apply_filters('wpbr_log_extra_sources', array()) as $id => $src) {
+        $id = sanitize_key((string) $id);
+        if ($id !== '' && $id !== 'batches' && is_array($src) && isset($src['label'], $src['count'], $src['rows']) && is_callable($src['count']) && is_callable($src['rows'])) {
+            $out[$id] = $src;
+        }
+    }
+    return $out;
+}
+
 function wpbr_render_log_page() {
     if (!current_user_can('manage_options')) return;
     global $wpdb;
@@ -71,6 +98,11 @@ function wpbr_render_log_page() {
     // Who did it: a person at the keyboard (every manual operation has no actor), the built-in Assistant, or a connected app.
     $f_who    = isset($_GET['who']) ? sanitize_key(wp_unslash($_GET['who'])) : '';
     $f_who    = in_array($f_who, array('person', 'assistant', 'agent'), true) ? $f_who : '';
+    // Which history: everything, the file batches only, or one of the other sources (a Document Explorer change, for example). The choice only
+    // appears when another source is registered; without one this screen is exactly what it was.
+    $sources  = wpbr_log_extra_sources();
+    $f_src    = isset($_GET['src']) ? sanitize_key(wp_unslash($_GET['src'])) : '';
+    $f_src    = ($f_src === 'batches' || isset($sources[$f_src])) ? $f_src : '';
     $per_page = 200;
     $paged    = max(1, isset($_GET['paged']) ? intval($_GET['paged']) : 1);
 
@@ -80,29 +112,69 @@ function wpbr_render_log_page() {
     // nothing to get wrong.
     $like = '%' . $wpdb->esc_like($f_search) . '%';
 
-    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; the screen shows live state, and a cached copy would lag the write the person just made.
-    $total = (int) $wpdb->get_var($wpdb->prepare(
-        "SELECT COUNT(*) FROM {$wpdb->prefix}wpbr_log
-         WHERE (%d = 0 OR batch_id = %d)
-           AND (%s = '' OR action = %s)
-           AND (%s = '' OR result = %s)
-           AND (%s = '' OR filename LIKE %s OR message LIKE %s)
-           AND (%s = '' OR (%s = 'person' AND (actor IS NULL OR actor = '')) OR actor = %s)",
-        $f_batch, $f_batch, $f_action, $f_action, $f_result, $f_result, $f_search, $like, $like, $f_who, $f_who, $f_who
-    ));
+    // The file batches are read when they are part of the view. A batch or an action only means something for them, so choosing either shows them alone.
+    $use_core  = $f_src === '' || $f_src === 'batches' || $f_batch || $f_action;
+    $use_extra = $sources && ! $f_batch && ! $f_action && $f_src !== 'batches';
+    $offset    = ($paged - 1) * $per_page;
+    $need      = $offset + $per_page; // To merge two newest-first lists, each is read as far as the page being shown reaches.
+    $merged    = $use_extra && $use_core;
+    $total     = 0;
+    $rows      = array();
+    if ($use_core) {
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; the screen shows live state, and a cache would show a state that has already passed.
+        $total += (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM {$wpdb->prefix}wpbr_log
+             WHERE (%d = 0 OR batch_id = %d)
+               AND (%s = '' OR action = %s)
+               AND (%s = '' OR result = %s)
+               AND (%s = '' OR filename LIKE %s OR message LIKE %s)
+               AND (%s = '' OR (%s = 'person' AND (actor IS NULL OR actor = '')) OR actor = %s)",
+            $f_batch, $f_batch, $f_action, $f_action, $f_result, $f_result, $f_search, $like, $like, $f_who, $f_who, $f_who
+        ));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Same.
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT * FROM {$wpdb->prefix}wpbr_log
+             WHERE (%d = 0 OR batch_id = %d)
+               AND (%s = '' OR action = %s)
+               AND (%s = '' OR result = %s)
+               AND (%s = '' OR filename LIKE %s OR message LIKE %s)
+               AND (%s = '' OR (%s = 'person' AND (actor IS NULL OR actor = '')) OR actor = %s)
+             ORDER BY id DESC LIMIT %d OFFSET %d",
+            $f_batch, $f_batch, $f_action, $f_action, $f_result, $f_result, $f_search, $like, $like, $f_who, $f_who, $f_who, $merged ? $need : $per_page, $merged ? 0 : $offset
+        ));
+    }
+    $extra_rows = array();
+    if ($use_extra) {
+        $xf = array('result' => $f_result, 'who' => $f_who, 'search' => $f_search);
+        foreach ($sources as $sid => $src) {
+            if ($f_src !== '' && $f_src !== $sid) {
+                continue;
+            }
+            $total += max(0, (int) call_user_func($src['count'], $xf));
+            foreach ((array) call_user_func($src['rows'], $xf, $need) as $xr) {
+                if (is_array($xr) && isset($xr['ts'])) {
+                    $xr['source_id']    = $sid;
+                    $xr['source_label'] = (string) $src['label'];
+                    $extra_rows[]       = $xr;
+                }
+            }
+        }
+    }
+    // One list, newest first. A file-batch row is stamped in the site's time, another source in UTC; both are compared as moments.
+    $entries = array();
+    foreach ((array) $rows as $r) {
+        $entries[] = array('ts' => (int) strtotime(get_gmt_from_date($r->created_at) . ' +00:00'), 'core' => $r);
+    }
+    foreach ($extra_rows as $xr) {
+        $entries[] = array('ts' => (int) $xr['ts'], 'extra' => $xr);
+    }
+    if ($use_extra) {
+        usort($entries, function ($a, $b) {
+            return $b['ts'] <=> $a['ts'];
+        });
+        $entries = array_slice($entries, $merged || ! $use_core ? $offset : 0, $per_page);
+    }
 
-    $offset = ($paged - 1) * $per_page;
-    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; the screen shows live state, and a cached copy would lag the write the person just made.
-    $rows = $wpdb->get_results($wpdb->prepare(
-        "SELECT * FROM {$wpdb->prefix}wpbr_log
-         WHERE (%d = 0 OR batch_id = %d)
-           AND (%s = '' OR action = %s)
-           AND (%s = '' OR result = %s)
-           AND (%s = '' OR filename LIKE %s OR message LIKE %s)
-           AND (%s = '' OR (%s = 'person' AND (actor IS NULL OR actor = '')) OR actor = %s)
-         ORDER BY id DESC LIMIT %d OFFSET %d",
-        $f_batch, $f_batch, $f_action, $f_action, $f_result, $f_result, $f_search, $like, $like, $f_who, $f_who, $f_who, $per_page, $offset
-    ));
 
     // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; the screen shows live state, and a cached copy would lag the write the person just made.
     $batches = $wpdb->get_results("SELECT id, label FROM {$wpdb->prefix}wpbr_batches ORDER BY id DESC");
@@ -121,6 +193,11 @@ function wpbr_render_log_page() {
 
     // The counts are a summary of the table below, so they are announced as one.
     echo "<p style=\"margin:0 0 12px;\" role=\"status\">";
+    // With another history in the list below (a Document Explorer change, for example), these three numbers are still the file batches' own results. Say so, so they are
+    // never read as totals for everything in the table; the other history keeps its own statuses on its rows.
+    if ($sources) {
+        echo "<strong data-wpbr-log-summary=\"batches\">" . esc_html__('File batch results:', 'wpbr-bulk-replace') . "</strong> ";
+    }
     // The same three counts, as the shared status badge: a glyph and the word, so colour is never the only signal.
     wpbr_status_badge_print('ok', sprintf(
         /* translators: %s is a count of log entries. */
@@ -148,6 +225,15 @@ function wpbr_render_log_page() {
     echo "<form method=\"get\" style=\"margin:0 0 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;\">";
     echo "<input type=\"hidden\" name=\"page\" value=\"wpbr-log\">";
 
+    if ($sources) {
+        echo "<label for=\"wpbr_log_src\" class=\"screen-reader-text\">" . esc_html__('Filter by source', 'wpbr-bulk-replace') . "</label>";
+        echo "<select name=\"src\" id=\"wpbr_log_src\"><option value=\"\">" . esc_html__('All activity', 'wpbr-bulk-replace') . "</option>";
+        echo "<option value=\"batches\"".selected($f_src, 'batches', false).">" . esc_html__('File batches', 'wpbr-bulk-replace') . "</option>";
+        foreach ($sources as $sid => $src) {
+            echo "<option value=\"".esc_attr($sid)."\"".selected($f_src, $sid, false).">".esc_html((string) $src['label'])."</option>";
+        }
+        echo "</select>";
+    }
     echo "<label for=\"wpbr_log_batch\" class=\"screen-reader-text\">" . esc_html__('Filter by batch', 'wpbr-bulk-replace') . "</label>";
     echo "<select name=\"batch\" id=\"wpbr_log_batch\"><option value=\"0\">" . esc_html__('All batches', 'wpbr-bulk-replace') . "</option>";
     foreach ($batches as $b) {
@@ -179,7 +265,7 @@ function wpbr_render_log_page() {
     echo "<label for=\"wpbr_log_search\" class=\"screen-reader-text\">" . esc_html__('Search filename or message', 'wpbr-bulk-replace') . "</label>";
     echo "<input type=\"search\" name=\"s\" id=\"wpbr_log_search\" value=\"".esc_attr($f_search)."\" placeholder=\"" . esc_attr__('Search filename or message…', 'wpbr-bulk-replace') . "\" style=\"width:260px;\">";
     echo "<button type=\"submit\" class=\"button\">" . esc_html__('Filter', 'wpbr-bulk-replace') . "</button>";
-    if ($f_batch || $f_action || $f_result || $f_search || $f_who) {
+    if ($f_batch || $f_action || $f_result || $f_search || $f_who || $f_src) {
         echo "<a href=\"".esc_url(admin_url('admin.php?page=wpbr-log'))."\" class=\"button\">" . esc_html__('Clear filters', 'wpbr-bulk-replace') . "</a>";
     }
     echo "<span class=\"description\" style=\"margin-left:auto;\">" . esc_html(sprintf(
@@ -188,7 +274,7 @@ function wpbr_render_log_page() {
     )) . "</span>";
     echo "</form>";
 
-    if (!$rows) {
+    if (!$entries) {
         echo "<p><em>" . esc_html__('Nothing logged yet.', 'wpbr-bulk-replace') . "</em></p></div>";
         return;
     }
@@ -204,6 +290,9 @@ function wpbr_render_log_page() {
 
     echo "<table class=\"widefat striped\"><thead><tr>";
     echo "<th scope=\"col\" style=\"width:140px;\">" . esc_html__('When', 'wpbr-bulk-replace') . "</th>";
+    if ($sources) {
+        echo "<th scope=\"col\" style=\"width:130px;\">" . esc_html__('Source', 'wpbr-bulk-replace') . "</th>";
+    }
     echo "<th scope=\"col\" style=\"width:130px;\">" . esc_html__('Action', 'wpbr-bulk-replace') . "</th>";
     echo "<th scope=\"col\" style=\"width:90px;\">" . esc_html__('Result', 'wpbr-bulk-replace') . "</th>";
     echo "<th scope=\"col\">" . esc_html__('File', 'wpbr-bulk-replace') . "</th>";
@@ -213,11 +302,37 @@ function wpbr_render_log_page() {
 
     $datetime_format = wpbr_datetime_format();
 
-    foreach ($rows as $r) {
+    foreach ($entries as $entry) {
+        if (isset($entry['extra'])) {
+            // A change recorded by another part of the plugin (read-only here): its own words, its own detail page.
+            $x    = $entry['extra'];
+            $kind = array('success' => 'ok', 'skipped' => 'warn', 'failed' => 'error', 'info' => 'info');
+            $xr   = isset($x['result']) ? (string) $x['result'] : 'info';
+            echo "<tr class=\"".esc_attr($xr === 'failed' ? 'wpbr-log-row-failed' : '')."\" data-wpbr-log-source=\"".esc_attr($x['source_id'])."\">";
+            echo "<td style=\"font-size:12px;\">".esc_html(wp_date($datetime_format, (int) $x['ts']))."</td>";
+            echo "<td style=\"font-size:12px;\">".esc_html($x['source_label'])."</td>";
+            echo "<td style=\"font-size:12px;\">".esc_html(isset($x['action']) ? (string) $x['action'] : '')."</td>";
+            echo "<td style=\"font-size:12px;\">";
+            wpbr_status_badge_print(isset($kind[$xr]) ? $kind[$xr] : 'idle', isset($x['result_label']) ? (string) $x['result_label'] : wpbr_log_result_label($xr));
+            echo "</td>";
+            echo "<th scope=\"row\" style=\"font-size:12px;font-weight:400;\">".esc_html(isset($x['subject']) ? (string) $x['subject'] : '')."</th>";
+            echo "<td style=\"font-size:12px;\">".esc_html(isset($x['detail']) ? (string) $x['detail'] : '');
+            if (!empty($x['url'])) {
+                echo " <a href=\"".esc_url($x['url'])."\">".esc_html(!empty($x['url_label']) ? (string) $x['url_label'] : __('Details', 'wpbr-bulk-replace'))."</a>";
+            }
+            echo "</td>";
+            echo "<td style=\"font-size:12px;\">".(isset($x['who']) && $x['who'] !== '' ? esc_html((string) $x['who']) : '&mdash;')."</td>";
+            echo "</tr>";
+            continue;
+        }
+        $r = $entry['core'];
         $row_class = ($r->result === 'failed') ? 'wpbr-log-row-failed' : '';
 
         echo "<tr class=\"".esc_attr($row_class)."\">";
         echo "<td style=\"font-size:12px;\">".esc_html(mysql2date($datetime_format, $r->created_at))."</td>";
+        if ($sources) {
+            echo "<td style=\"font-size:12px;\">".esc_html__('File batches', 'wpbr-bulk-replace')."</td>";
+        }
         echo "<td style=\"font-size:12px;\">".esc_html(wpbr_log_action_label($r->action))."</td>";
         $kinds = array('success' => 'ok', 'skipped' => 'warn', 'failed' => 'error', 'info' => 'info');
         echo "<td style=\"font-size:12px;\">";
@@ -245,7 +360,7 @@ function wpbr_render_log_page() {
     $pages = (int) ceil($total / $per_page);
     if ($pages > 1) {
         echo "<nav style=\"margin-top:12px;\" aria-label=\"" . esc_attr__('Activity log pages', 'wpbr-bulk-replace') . "\">";
-        $base = admin_url('admin.php?page=wpbr-log&batch='.$f_batch.'&act='.rawurlencode($f_action).'&res='.rawurlencode($f_result).'&s='.rawurlencode($f_search).'&who='.rawurlencode($f_who));
+        $base = admin_url('admin.php?page=wpbr-log&batch='.$f_batch.'&act='.rawurlencode($f_action).'&res='.rawurlencode($f_result).'&s='.rawurlencode($f_search).'&who='.rawurlencode($f_who).'&src='.rawurlencode($f_src));
         if ($paged > 1) {
             echo "<a class=\"button\" href=\"".esc_url($base.'&paged='.($paged-1))."\">&laquo; " . esc_html__('Newer', 'wpbr-bulk-replace') . "</a> ";
         }

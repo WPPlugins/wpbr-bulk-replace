@@ -564,7 +564,7 @@ function wpbr_rollback_chunk($batch_id, $ids) {
         }
         // cleaned_up belongs here too: deleting the backups sets it, and a file this plugin created needs no backup to be undone (its attachment is
         // removed instead). An overwritten file whose backup is gone still fails below, on the backup check, with a message that says so.
-        if (!in_array($item->status, array('replaced', 'verified', 'cleaned_up'), true)) {
+        if (!in_array($item->status, array('replaced', 'verified', 'cleaned_up'), true) && !wpbr_item_attach_incomplete($item)) {
             $log[] = wpbr_run_log_line($item->staged_filename, __('skipped, not in a replaced state', 'wpbr-bulk-replace'));
             $outcomes[] = wpbr_outcome_entry($item, 'skipped_not_replaced');
             wpbr_record_outcome($item->id, 'skipped_not_replaced');
@@ -572,64 +572,83 @@ function wpbr_rollback_chunk($batch_id, $ids) {
         }
 
         if ($item->created_attachment_id) {
-            wp_delete_attachment($item->created_attachment_id, true);
-
-            if ($item->previous_meta_value) {
-                // A rename-on-replace or an unshare: either way the plugin
-                // created a file and repointed the post at it, and the post
-                // goes back on the file it referenced before.
-                // THE LOCATION IS RE-DERIVED, NOT REMEMBERED, which is what this
-                // has always done: rollback asks the same question a write asks
-                // - the first configured location with a value, else the first
-                // configured - and writes there.
-                $restore_key = wpbr_reference_restore(
-                    $batch, $item->matched_post_id, $item->previous_meta_value
-                );
-
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; a write, and nothing here is cached, so there is nothing to invalidate.
-                $wpdb->update($items_table, array(
-                    'status' => 'matched',
-                    'created_attachment_id' => null,
-                    'previous_meta_value' => null,
-                    'processed_at' => null,
-                    'notes' => trim(($item->notes ? $item->notes.' | ' : '') . sprintf(
-                        /* translators: 1: a meta field name, 2: the file URL it was pointed back at. */
-                        __('Rolled back: the file this plugin created was removed and “%1$s” pointed back at %2$s', 'wpbr-bulk-replace'),
-                        $restore_key, $item->previous_meta_value
-                    )),
-                ), array('id' => $item->id));
-                $log[] = wpbr_run_log_line($item->staged_filename, __('rolled back: the created file was removed and the post points at its original file again', 'wpbr-bulk-replace'));
-                $outcomes[] = wpbr_outcome_entry($item, 'rolled_back_repointed');
-                wpbr_record_outcome($item->id, 'rolled_back_repointed');
-        $results[] = array('id' => (int) $item->id, 'filename' => $item->staged_filename, 'result' => 'success', 'message' => __('rolled back', 'wpbr-bulk-replace'));
-                wpbr_log($batch_id, $item->id, $item->staged_filename, 'rollback', 'success', sprintf(
-                    /* translators: %s is a file URL. */
-                    __('Created file removed, meta restored to %s', 'wpbr-bulk-replace'),
-                    $item->previous_meta_value
+            // ONE ORDER, EVERY STEP VERIFIED (wpbr_undo_created): (1) the field is put back and READ BACK, still only if it holds the file this row created (by
+            // attachment id or exact destination, never by filename; an edit made since is left alone), (2) only then the attachment and file are removed and
+            // their absence read back, (3) only then the row's undo record is cleared and that is read back. Any failure keeps the record (created id, exact
+            // path, location, previous value), says what failed, and changes nothing else, so a retry resumes. Success is never reported otherwise.
+            $incomplete = wpbr_item_attach_incomplete($item);
+            $undo = wpbr_undo_created($batch, $item, $item->previous_meta_value);
+            if (!$undo['ok']) {
+                $log[] = wpbr_run_log_line($item->staged_filename, sprintf(
+                    /* translators: %s is a short reason code. */
+                    __('NOT rolled back (%s): nothing was reported undone and the record needed to finish is kept. Fix the cause and roll this row back again.', 'wpbr-bulk-replace'),
+                    $undo['code']
                 ));
-                $done++;
+                $outcomes[] = wpbr_outcome_entry($item, 'rollback_failed_recoverable');
+                wpbr_record_outcome($item->id, 'rollback_failed_recoverable');
+                wpbr_log($batch_id, $item->id, $item->staged_filename, 'rollback', 'failed', $undo['code']);
                 continue;
             }
 
-            if ($target_meta_key && $item->matched_post_id) {
-                wpbr_reference_forget($batch, $item->matched_post_id);
-            }
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; a write, and nothing here is cached, so there is nothing to invalidate.
-            $wpdb->update($items_table, array(
-                'status' => 'confirmed_new_attach',
-                'created_attachment_id' => null,
-                'processed_at' => null,
-                'notes' => trim(($item->notes ? $item->notes.' | ' : '') . sprintf(
+            if ($incomplete && $undo['field'] !== 'restored' && $undo['field'] !== 'cleared') {
+                $new_status = $item->status;      // ready exactly as before the attempt: confirmed_new_attach, or matched for a replace-and-rename
+                $note = sprintf(
+                    /* translators: %s is a Media Library attachment ID. */
+                    __('Rolled back: attachment #%s deleted; the field had never been changed', 'wpbr-bulk-replace'),
+                    $item->created_attachment_id
+                );
+                $line = __('rolled back: the created file was removed; the field had not been changed', 'wpbr-bulk-replace');
+                $outcome = 'rolled_back_attachment_removed';
+                $done_log = __('Created attachment deleted; field untouched', 'wpbr-bulk-replace');
+            } elseif ($item->previous_meta_value) {
+                $new_status = 'matched';
+                $note = sprintf(
+                    /* translators: 1: a meta field name, 2: the file URL it was pointed back at. */
+                    __('Rolled back: the file this plugin created was removed and “%1$s” pointed back at %2$s', 'wpbr-bulk-replace'),
+                    $undo['field'] === 'restored' ? wpbr_created_field_value($batch, $item)['location'] : __('the field (changed since, left as it is)', 'wpbr-bulk-replace'), $item->previous_meta_value
+                );
+                $line = __('rolled back: the created file was removed and the post points at its original file again', 'wpbr-bulk-replace');
+                $outcome = 'rolled_back_repointed';
+                $done_log = sprintf(
+                    /* translators: %s is a file URL. */
+                    __('Created file removed, meta restored to %s', 'wpbr-bulk-replace'),
+                    $item->previous_meta_value
+                );
+            } else {
+                $new_status = 'confirmed_new_attach';
+                $note = sprintf(
                     /* translators: %s is a Media Library attachment ID. */
                     __('Rolled back: attachment #%s deleted and meta cleared', 'wpbr-bulk-replace'),
                     $item->created_attachment_id
-                )),
-            ), array('id' => $item->id));
-            $log[] = wpbr_run_log_line($item->staged_filename, __('rolled back: new attachment removed and field cleared', 'wpbr-bulk-replace'));
-            $outcomes[] = wpbr_outcome_entry($item, 'rolled_back_attachment_removed');
-            wpbr_record_outcome($item->id, 'rolled_back_attachment_removed');
-        $results[] = array('id' => (int) $item->id, 'filename' => $item->staged_filename, 'result' => 'success', 'message' => __('rolled back', 'wpbr-bulk-replace'));
-            wpbr_log($batch_id, $item->id, $item->staged_filename, 'rollback', 'success', __('Created attachment deleted and field cleared', 'wpbr-bulk-replace'));
+                );
+                $line = __('rolled back: new attachment removed and field cleared', 'wpbr-bulk-replace');
+                $outcome = 'rolled_back_attachment_removed';
+                $done_log = __('Created attachment deleted and field cleared', 'wpbr-bulk-replace');
+            }
+            $update = array(
+                'status' => $new_status,
+                'created_attachment_id' => null,
+                'created_path' => null,
+                'created_location' => null,
+                'created_sha256' => null,
+                'previous_meta_value' => null,
+                'processed_at' => null,
+                'notes' => trim(($item->notes ? $item->notes.' | ' : '') . $note),
+            );
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; a write, and nothing here is cached, so there is nothing to invalidate.
+            $written = $wpdb->update($items_table, $update, array('id' => $item->id));
+            if ($written === false || !wpbr_item_recovery_cleared($item->id)) {
+                $log[] = wpbr_run_log_line($item->staged_filename, __('NOT rolled back: the file and field were put back but the database would not record it. The row still shows what it did; roll it back again (it will find nothing left to undo and finish).', 'wpbr-bulk-replace'));
+                $outcomes[] = wpbr_outcome_entry($item, 'rollback_failed_recoverable');
+                wpbr_record_outcome($item->id, 'rollback_failed_recoverable');
+                wpbr_log($batch_id, $item->id, $item->staged_filename, 'rollback', 'failed', 'row_not_updated');
+                continue;
+            }
+            $log[] = wpbr_run_log_line($item->staged_filename, $line);
+            $outcomes[] = $outcome === 'rolled_back_repointed' ? wpbr_outcome_entry($item, 'rolled_back_repointed') : wpbr_outcome_entry($item, 'rolled_back_attachment_removed');
+            wpbr_record_outcome($item->id, $outcome);
+            $results[] = array('id' => (int) $item->id, 'filename' => $item->staged_filename, 'result' => 'success', 'message' => __('rolled back', 'wpbr-bulk-replace'));
+            wpbr_log($batch_id, $item->id, $item->staged_filename, 'rollback', 'success', $done_log);
             $done++;
             continue;
         }
@@ -990,7 +1009,16 @@ function wpbr_outcome_codes() {
         'failed_write_renamed_file'           => 'failed',
         'failed_create_attachment_for_renamed' => 'failed',
         'failed_undo_not_recorded'            => 'failed',
+        'failed_undo_not_recorded_file_remains' => 'failed',
+        // Roll Back could not verify one of its steps (the field restore, the attachment deletion, the file removal, the database write): nothing was reported done and the record is kept.
+        'rollback_failed_recoverable'         => 'failed',
         'failed_reference_update'             => 'failed',
+        // The field refused the new file and the file this row created could not be fully removed: the row keeps the record needed to roll it back.
+        'failed_reference_update_recoverable' => 'failed',
+        // The post can never receive a first file at this field (for example a variable product's parent has no downloads of its own): nothing was created.
+        'refused_not_attachable'              => 'failed',
+        // The row holds a created file the field never accepted; it must be rolled back before it can run again.
+        'refused_attach_incomplete'           => 'failed',
         'failed_overwrite_copy'               => 'failed',
         'failed_attach_copy'                  => 'failed',
         'failed_attach_record'                => 'failed',
@@ -1501,11 +1529,26 @@ function wpbr_process_one_item($item, $batch, $all_items = array(), $shared_path
     if (!$item->matched_post_id) {
         return wpbr_run_result('skipped', $item->staged_filename, __('skipped: no matched post', 'wpbr-bulk-replace'), 'skipped_no_match');
     }
+    // A row that already created a file the field never accepted is NOT run again: a second run would create a second file beside the first
+    // (the "-1" name) and leave two orphans. It is rolled back first, which removes exactly the file this row created.
+    // (An interrupted run that already repointed the field at the file it created is finished by the resume path below, as before: the field DID accept it.)
+    if (wpbr_item_attach_incomplete($item) && !wpbr_item_field_holds_created_file($batch, $item)) {
+        return wpbr_run_result('failed', $item->staged_filename, __('not run: an earlier attempt created a file that the field did not accept, so this row must be rolled back before it can be tried again. Nothing new was created.', 'wpbr-bulk-replace'), 'refused_attach_incomplete');
+    }
     $meta_keys = wpbr_reference_locations($batch);
     $file_url = wpbr_reference_current($batch, $item->matched_post_id)['value'];
     if (!$file_url) {
         if ($item->status !== 'confirmed_new_attach') {
             return wpbr_run_result('skipped', $item->staged_filename, __('skipped: no existing file on record, and not yet confirmed for a new attachment. Go to Review &amp; Resolve and click “Confirm new attachment”.', 'wpbr-bulk-replace'), 'skipped_no_existing_file');
+        }
+        // Checked again NOW, not trusted from when the row was matched: the product may have changed type or stopped being downloadable since.
+        $eligible = wpbr_reference_attach_eligibility($batch, $item->matched_post_id);
+        if (!$eligible['ok']) {
+            return wpbr_run_result('failed', $item->staged_filename, sprintf(
+                /* translators: %s is the reason the post cannot receive a file. */
+                __('REFUSED: a new file cannot be attached here. %s Nothing was created.', 'wpbr-bulk-replace'),
+                $eligible['reason']
+            ), 'refused_not_attachable');
         }
         return wpbr_process_first_time_attach($item, $batch);
     }
@@ -1849,10 +1892,16 @@ function wpbr_process_one_item($item, $batch, $all_items = array(), $shared_path
     $desired = $item->rename_to ? wpbr_clean_rename($item->rename_to) : '';   // the one cleaning every stored rename goes through before it is a file name
     if ($desired && $desired !== basename($live_path)) {
         $target_dir = dirname($live_path);
-        $unique = wp_unique_filename($target_dir, $desired);
-        $new_path = $target_dir . '/' . $unique;
+        // The name is RESERVED by creating the file exclusively, not merely looked up: two requests cannot both be given it, and the placeholder is ours alone.
+        $reserved = wpbr_reserve_upload_file($target_dir, $desired);
+        if (!$reserved) {
+            return wpbr_run_result('failed', $item->staged_filename, __('failed: could not reserve a free file name for the renamed file', 'wpbr-bulk-replace'), 'failed_write_renamed_file');
+        }
+        $unique = $reserved['name'];
+        $new_path = $reserved['path'];
 
-        if (!copy($item->staged_path, $new_path)) {
+        if (!copy($item->staged_path, $new_path) || wpbr_file_sha256($new_path) !== wpbr_file_sha256($item->staged_path)) {
+            wp_delete_file($new_path);   // the placeholder this request reserved (or its short copy), nothing else
             return wpbr_run_result('failed', $item->staged_filename, sprintf(
                 /* translators: %s is a file path. */
                 __('failed: could not write the renamed file to %s', 'wpbr-bulk-replace'),
@@ -1878,6 +1927,7 @@ function wpbr_process_one_item($item, $batch, $all_items = array(), $shared_path
         ), $new_path, 0);
 
         if (is_wp_error($new_attach_id) || !$new_attach_id) {
+            wp_delete_file($new_path);   // the copy made just above (a free name), nothing else
             return wpbr_run_result('failed', $item->staged_filename, __('failed: creating an attachment for the renamed file', 'wpbr-bulk-replace'), 'failed_create_attachment_for_renamed');
         }
         $meta = wp_generate_attachment_metadata($new_attach_id, $new_path);
@@ -1893,12 +1943,21 @@ function wpbr_process_one_item($item, $batch, $all_items = array(), $shared_path
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; a write, and nothing here is cached, so there is nothing to invalidate.
         if (false === $wpdb->update($items_table, array(
             'created_attachment_id' => $new_attach_id,
+            'created_path' => wp_normalize_path($new_path),      // the exact destination, recorded BEFORE the field is written, so it survives the attachment being deleted
+            'created_location' => $target_meta_key,
+            'created_sha256' => wpbr_file_sha256($new_path),     // the bytes this request wrote: deletion later requires them to be unchanged
             'previous_meta_value' => $file_url,
         ), array('id' => $item->id))) {
-            // The post has not been touched, so nothing references the file
-            // just created. Clearing it up is worth attempting even though the
-            // database is evidently unwell.
-            wp_delete_attachment($new_attach_id, true);
+            // The post has not been touched, so nothing references the file just created. Removing it is attempted and CHECKED; if it cannot be removed the
+            // message says where it is, because the database could not record it.
+            $gone = wpbr_remove_created_file((object) array('id' => $item->id, 'created_attachment_id' => $new_attach_id, 'created_path' => wp_normalize_path($new_path), 'created_sha256' => wpbr_file_sha256($new_path)));
+            if (!$gone['ok']) {
+                return wpbr_run_result('failed', $item->staged_filename, sprintf(
+                    /* translators: 1: a file path, 2: an attachment id. */
+                    __('failed: the database would not record how to undo the renamed file and it could not be removed either. It is at %1$s (attachment #%2$d). Remove it by hand before trying again; the post was left pointing at its original file.', 'wpbr-bulk-replace'),
+                    $new_path, $new_attach_id
+                ), 'failed_undo_not_recorded_file_remains');
+            }
             return wpbr_run_result('failed', $item->staged_filename, __('failed: the renamed file was created but the database would not record how to undo it, so the post was left pointing at its original file. Nothing on the site has changed; try this row again.', 'wpbr-bulk-replace'), 'failed_undo_not_recorded');
         }
 
@@ -1910,11 +1969,7 @@ function wpbr_process_one_item($item, $batch, $all_items = array(), $shared_path
         // attachment and the undo row are already recorded above, deliberately,
         // so rollback can remove what was created.
         if (!wpbr_reference_update($batch, $item->matched_post_id, $target_meta_key, $new_url)) {
-            return wpbr_run_result('failed', $item->staged_filename, sprintf(
-                /* translators: %s is a field name. */
-                __('failed: the renamed file was created but “%s” would not accept it, so the post still points at its original file. Nothing on the page has changed. Roll this row back to remove the file that was created.', 'wpbr-bulk-replace'),
-                $target_meta_key
-            ), 'failed_reference_update');
+            return wpbr_failed_reference_update($item, $batch, $new_attach_id, $new_path, $new_url, $target_meta_key, $file_url);
         }
 
         $note = trim(($item->notes ? $item->notes.' | ' : '') . sprintf(
@@ -1928,6 +1983,8 @@ function wpbr_process_one_item($item, $batch, $all_items = array(), $shared_path
             'status' => 'replaced',
             'backup_path' => $backup_path,
             'created_attachment_id' => $new_attach_id,
+            'created_path' => wp_normalize_path($new_path),
+            'created_location' => $target_meta_key,
             'previous_meta_value' => $file_url,
             'notes' => $note,
             'processed_at' => current_time('mysql'),
@@ -2025,6 +2082,62 @@ function wpbr_process_one_item($item, $batch, $all_items = array(), $shared_path
     ), 'replaced');
 }
 
+/**
+ * The field refused the file this row just created. Put the site back exactly as it was, or say precisely what is left.
+ *
+ * ONE ORDER, EVERY STEP VERIFIED (wpbr_undo_created, the same code Roll Back uses). (1) The field is put back to exactly what it held before, and READ BACK;
+ * only a field that still holds this row's file (by attachment id or exact destination, never a filename) is touched, and nothing is deleted if the restore
+ * cannot be verified. (2) The attachment is removed only if it still owns the exact path recorded before the write, the file only if no other attachment owns
+ * it, and both absences are read back. (3) Only then is the undo record cleared, and that is read back. Any failure keeps the record: the row stays
+ * recoverable (see wpbr_item_attach_incomplete()), the message says so, and Roll Back finishes the job. Nothing here reports success otherwise.
+ *
+ * @param object $item            The row.
+ * @param object $batch           The batch.
+ * @param int    $attach_id       The attachment this attempt created.
+ * @param string $target_path     The file this attempt wrote.
+ * @param string $target_url      Its URL.
+ * @param string $location        The field that refused it.
+ * @param string $previous_value  What the field held before ('' for a first attach).
+ * @return array The row result the engine reports.
+ */
+function wpbr_failed_reference_update($item, $batch, $attach_id, $target_path, $target_url, $location, $previous_value) {
+    global $wpdb;
+    // The same single check rollback uses, on the evidence recorded before the write (and the in-memory copy of it).
+    $row = clone $item;
+    $row->created_attachment_id = (int) $attach_id;
+    $row->created_path          = wp_normalize_path((string) $target_path);
+    $row->created_location      = (string) $location;
+    $items_tbl0 = wpbr_table_items();
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- the hash recorded before the field was written is what vouches for the file, so it is read fresh, never from this request's memory.
+    $row->created_sha256        = (string) $wpdb->get_var($wpdb->prepare("SELECT created_sha256 FROM {$items_tbl0} WHERE id = %d", $item->id));
+    $undo  = wpbr_undo_created($batch, $row, $previous_value);
+    $clean = $undo['ok'];
+
+    // The undo record is cleared only once the field is back (read back), the attachment and file are gone (read back), and the clearing itself is read back.
+    if ($clean) {
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; a write, and nothing here is cached, so there is nothing to invalidate.
+        if (false === $wpdb->update(wpbr_table_items(), array('created_attachment_id' => null, 'created_path' => null, 'created_location' => null, 'created_sha256' => null, 'previous_meta_value' => null), array('id' => $item->id))) {
+            $clean = false;
+        } elseif (!wpbr_item_recovery_cleared($item->id)) {
+            $clean = false;
+        }
+    }
+
+    if ($clean) {
+        return wpbr_run_result('failed', $item->staged_filename, sprintf(
+            /* translators: %s is a field name. */
+            __('failed: “%s” would not accept the new file, so the file that was created has been removed and nothing on the site changed. You can run this row again.', 'wpbr-bulk-replace'),
+            $location
+        ), 'failed_reference_update');
+    }
+
+    return wpbr_run_result('failed', $item->staged_filename, sprintf(
+        /* translators: %s is a field name. */
+        __('failed: “%s” would not accept the new file and the file that was created could not be fully removed. The row is kept so it can be rolled back: use Roll Back on this row to remove it. Do not run it again first.', 'wpbr-bulk-replace'),
+        $location
+    ), 'failed_reference_update_recoverable');
+}
+
 function wpbr_process_first_time_attach($item, $batch, $unshare = false) {
     global $wpdb;
     $items_table = wpbr_table_items();
@@ -2066,11 +2179,21 @@ function wpbr_process_first_time_attach($item, $batch, $unshare = false) {
     }
 
     $upload_dir = wp_upload_dir();
-    $unique_filename = wp_unique_filename($upload_dir['path'], $desired_filename);
-    $target_path = $upload_dir['path'] . '/' . $unique_filename;
+    // The name is RESERVED by exclusive creation (not just looked up with wp_unique_filename, which two requests can both be told): the placeholder is ours,
+    // so whatever is at $target_path after this is the file this row made, and only that is ever removed below.
+    $reserved = wpbr_reserve_upload_file($upload_dir['path'], $desired_filename);
+    if (!$reserved) {
+        return wpbr_run_result('failed', $item->staged_filename, __('failed: could not reserve a free file name in the uploads folder', 'wpbr-bulk-replace'), 'failed_attach_copy');
+    }
+    $unique_filename = $reserved['name'];
+    $target_path = $reserved['path'];
     $target_url = $upload_dir['url'] . '/' . $unique_filename;
 
-    if (!copy($item->staged_path, $target_path)) {
+    if (!copy($item->staged_path, $target_path) || wpbr_file_sha256($target_path) !== wpbr_file_sha256($item->staged_path)) {
+        // A short or failed copy leaves a file nobody references: it is ours, so it goes.
+        if (file_exists($target_path)) {
+            wp_delete_file($target_path);
+        }
         return wpbr_run_result('failed', $item->staged_filename, __('failed: copying to new uploads location', 'wpbr-bulk-replace'), 'failed_attach_copy');
     }
 
@@ -2086,6 +2209,7 @@ function wpbr_process_first_time_attach($item, $batch, $unshare = false) {
     );
     $attach_id = wp_insert_attachment($attachment, $target_path, $item->matched_post_id);
     if (!$attach_id || is_wp_error($attach_id)) {
+        wp_delete_file($target_path);   // the file this request reserved and filled, and nothing else
         return wpbr_run_result('failed', $item->staged_filename, __('failed: creating attachment record', 'wpbr-bulk-replace'), 'failed_attach_record');
     }
 
@@ -2099,9 +2223,19 @@ function wpbr_process_first_time_attach($item, $batch, $unshare = false) {
     // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; a write, and nothing here is cached, so there is nothing to invalidate.
     if (false === $wpdb->update($items_table, array(
         'created_attachment_id' => $attach_id,
+        'created_path' => wp_normalize_path($target_path),      // the exact destination, recorded BEFORE the field is written
+        'created_location' => $target_meta_key,
+        'created_sha256' => wpbr_file_sha256($target_path),     // the bytes this request wrote
         'previous_meta_value' => $previous_value ? $previous_value : null,
     ), array('id' => $item->id))) {
-        wp_delete_attachment($attach_id, true);
+        $gone = wpbr_remove_created_file((object) array('id' => $item->id, 'created_attachment_id' => $attach_id, 'created_path' => wp_normalize_path($target_path), 'created_sha256' => wpbr_file_sha256($target_path)));
+        if (!$gone['ok']) {
+            return wpbr_run_result('failed', $item->staged_filename, sprintf(
+                /* translators: 1: a file path, 2: an attachment id. */
+                __('failed: the database would not record how to undo the new file and it could not be removed either. It is at %1$s (attachment #%2$d). Remove it by hand before trying again; the post was left as it was.', 'wpbr-bulk-replace'),
+                $target_path, $attach_id
+            ), 'failed_undo_not_recorded_file_remains');
+        }
         return wpbr_run_result('failed', $item->staged_filename, __('failed: the new file was created but the database would not record how to undo it, so the post was left as it was. Nothing on the site has changed; try this row again.', 'wpbr-bulk-replace'), 'failed_undo_not_recorded');
     }
 
@@ -2109,11 +2243,7 @@ function wpbr_process_first_time_attach($item, $batch, $unshare = false) {
     // write has not replaced anything, and saying otherwise is worse than
     // failing, because nobody goes looking for a page that reported success.
     if (!wpbr_reference_update($batch, $item->matched_post_id, $target_meta_key, $target_url)) {
-        return wpbr_run_result('failed', $item->staged_filename, sprintf(
-            /* translators: %s is a field name. */
-            __('failed: the file was created but “%s” would not accept it, so the post is unchanged. Roll this row back to remove the file that was created.', 'wpbr-bulk-replace'),
-            $target_meta_key
-        ), 'failed_reference_update');
+        return wpbr_failed_reference_update($item, $batch, $attach_id, $target_path, $target_url, $target_meta_key, $previous_value);
     }
 
     if ($unshare) {
@@ -2135,6 +2265,8 @@ function wpbr_process_first_time_attach($item, $batch, $unshare = false) {
         'status' => 'replaced',
         'backup_path' => null,
         'created_attachment_id' => $attach_id,
+        'created_path' => wp_normalize_path($target_path),
+        'created_location' => $target_meta_key,
         // Only ever set when unsharing. A first-time attach overwrote nothing,
         // so there is nothing to put back and rollback should clear the field;
         // an unshare replaced a working reference to a shared file, and losing

@@ -255,6 +255,10 @@ function wpbr_get_post_candidates($post_type, $meta_keys) {
 
     foreach ($posts as $post) {
         $file_url = wpbr_reference_current($context, $post->ID)['value'];
+        // A post with no file that the field could never accept one for is not a destination, however well its title matches.
+        if (!$file_url && !wpbr_reference_attach_eligibility($context, $post->ID)['ok']) {
+            continue;
+        }
         $old_filename = $file_url ? basename(wp_parse_url($file_url, PHP_URL_PATH)) : '';
         $candidates[] = array(
             'id' => $post->ID,

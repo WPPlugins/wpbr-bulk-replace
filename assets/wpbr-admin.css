@@ -600,8 +600,9 @@
 	font-size: 12px;
 	font-weight: 600;
 	margin-left: 6px;
+	max-width: calc(100% - 22px);
 	vertical-align: middle;
-	white-space: nowrap;
+	white-space: normal; /* "From a previous decision" wraps inside the Score column instead of running out of it. */
 }
 .wpbr-admin .wpbr-confidence-dot {
 	vertical-align: middle;
@@ -747,6 +748,7 @@
 	background: rgba(0, 0, 0, .5);
 	height: 100%;
 	left: 0;
+	overflow-y: auto; /* A long scope (or a short screen) scrolls inside the overlay; the buttons stay reachable. */
 	position: fixed;
 	top: 0;
 	width: 100%;
@@ -775,8 +777,11 @@
 }
 @media (max-width: 600px) {
 	.wpbr-admin .wpbr-dialog {
+		box-sizing: border-box;
 		margin: 0;
+		max-height: 100%;
 		max-width: none;
+		overflow-y: auto;
 		position: absolute;
 		bottom: 0;
 		left: 0;

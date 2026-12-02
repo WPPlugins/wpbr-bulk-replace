@@ -42,9 +42,9 @@ define('WPBR_PLUGIN_URL', plugin_dir_url(WPBRDIR_PLUGIN_FILE));
  * at runtime means `get_plugin_data()`, which is admin-only and reads the file
  * on every load. `tests/PackagingTest.php` asserts the two agree.
  */
-define('WPBR_VERSION', '1.4.3');
+define('WPBR_VERSION', '1.4.4');
 
-define('WPBR_DB_VERSION', '3.1');
+define('WPBR_DB_VERSION', '3.2');
 // Bump to re-run directory hardening on every existing install.
 define('WPBR_PROTECT_VERSION', '1');
 
@@ -461,7 +461,9 @@ function wpbr_admin_warnings() {
     $exposure = wpbr_check_backups_exposure();
     $status = !empty($exposure['status']) ? $exposure['status'] : 'unknown';
 
-    if ($status === 'exposed') {
+    if ($status === 'exposed' && function_exists('wpbr_storage_summary_covers') && wpbr_storage_summary_covers()) {
+        // Drawn once, with the staging folder, by the storage notice (includes/privacy-notices.php).
+    } elseif ($status === 'exposed') {
         echo '<div class="notice notice-error"><p><strong>' . esc_html__('Backup files are readable over the web.', 'wpbr-bulk-replace') . '</strong> '
             . esc_html($exposure['detail']) . ' '
             . wp_kses_post(sprintf(
@@ -469,7 +471,7 @@ function wpbr_admin_warnings() {
                 __('Backups are copies of live documents, so anyone who guesses a filename can download them. The plugin writes <code>.htaccess</code> and <code>web.config</code> rules, but those are ignored by nginx &mdash; ask whoever runs the server to deny access to <code>%s</code>, or move the folder outside <code>uploads</code> using the Backups folder setting.', 'wpbr-bulk-replace'),
                 esc_html(basename(wpbr_backups_dir()))
             )) . '</p></div>';
-    } elseif ($status === 'unknown' && !wpbr_privacy_gate('backups')['allow']) {
+    } elseif ($status === 'unknown' && !wpbr_privacy_gate('backups')['allow'] && wpbr_find_attestation('backups') === null) {
         // Show uncertainty only when it actually prevents safe backups. A host-pinned,
         // site-and-path-specific deployer attestation may authorize this directory
         // despite loopback being unavailable; the measured exposed case above still warns.

@@ -599,6 +599,14 @@ function wpbr_handle_delete_batch() {
     $items_table = wpbr_table_items();
     $items = wpbr_get_batch_items($batch_id);
 
+    // A batch that still holds the only record of a file it created is not deleted until that is rolled back: deleting the rows discards the recovery bindings.
+    foreach ($items as $held_item) {
+        if (wpbr_item_recovery_bound($held_item)) {
+            echo "<div class=\"notice notice-error\"><p>" . esc_html__('This batch was not deleted: a row in it created a file that has to be rolled back first, and deleting the batch would discard the record needed to do that.', 'wpbr-bulk-replace') . "</p></div>";
+            return;
+        }
+    }
+
     $staged_removed = 0; $backups_removed = 0; $backups_kept = 0;
     foreach ($items as $item) {
         if (!empty($_POST['drop_staged']) && $item->staged_path && file_exists($item->staged_path)

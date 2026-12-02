@@ -116,15 +116,19 @@ function wpbr_dialog_support_print() {
   var cancelBtn = document.getElementById('wpbr_confirm_cancel');
   var okBtn = document.getElementById('wpbr_confirm_ok');
   var pending = null;
-  function cancel(){ hide(overlay); pending = null; }
+  function cancel(){ if (pending) { pending.wpbrOnConfirm = null; } hide(overlay); pending = null; }
   cancelBtn.addEventListener('click', cancel);
   overlay.addEventListener('click', function(e){ if (e.target === overlay) { cancel(); } });
   okBtn.addEventListener('click', function(){
     var btn = pending;
     pending = null;
+    /* A script-driven question (wpbrConfirm below): Confirm just runs its callback, and focus goes back to the control that asked. */
+    if (btn && btn.wpbrOnConfirm) { var run = btn.wpbrOnConfirm; btn.wpbrOnConfirm = null; hide(overlay, true); run(); return; }
     hide(overlay, false);
     if (!btn) return;
     var form = btn.form;
+    /* A link that carries its question (Undo import): Confirm follows it, so the same dialog guards a GET that changes data. */
+    if (!form && btn.href) { window.location.href = btn.href; return; }
     if (!form) return;
     /* The server only carries out a confirmed action: this field names the one the person just confirmed. */
     var mark = form.querySelector('input[name="wpbr_confirmed"]');
@@ -136,6 +140,16 @@ function wpbr_dialog_support_print() {
     if (window.wpbrReviewSave && window.wpbrReviewSave.prepareSelectionPost && btn.value === 'delete_selected') { window.wpbrReviewSave.prepareSelectionPost(); }
     form.submit();
   });
+  /* wpbrConfirm(opener, {title, body, label}, onConfirm): the same dialog for a button whose action is run by script rather than by submitting a form.
+     Nothing is asked twice and nothing closes by itself; Cancel, Escape and the overlay leave the page exactly as it was. */
+  window.wpbrConfirm = function(opener, text, onConfirm){
+    pending = opener;
+    opener.wpbrOnConfirm = onConfirm;
+    titleEl.textContent = text.title || '';
+    bodyEl.textContent = text.body || '';
+    okBtn.textContent = text.label || '';
+    show(overlay, { opener: opener, initial: cancelBtn, cancel: function(){ opener.wpbrOnConfirm = null; cancel(); } });
+  };
   document.addEventListener('click', function(e){
     var btn = e.target.closest ? e.target.closest('[data-wpbr-confirm]') : null;
     if (!btn || btn.disabled) return;

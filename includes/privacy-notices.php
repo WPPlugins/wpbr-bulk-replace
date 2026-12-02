@@ -44,29 +44,89 @@ function wpbr_render_privacy_notices() {
     // Where backups are kept: the result of a change, a private location that needs attention, earlier backups that can be read from the web.
     wpbr_render_storage_notices();
 
+    // Folders that can be read from the web. They are ONE problem with one fix, so they are one notice (not a notice per folder plus a third
+    // that repeats the cause). Nothing is weakened: the gate still pauses what it paused, the notice says so, and the person is told what to do.
+    $exposed = array();
     foreach (wpbr_exposure_purposes() as $which) {
         $verdict = wpbr_check_dir_exposure($which);
         $status  = isset($verdict['status']) ? $verdict['status'] : 'unknown';
 
         if ($status === 'exposed') {
-            // The backups folder's cause and advice are the long-standing notice in wp-bulk-replace.php; this
-            // adds what is paused because of it and the action. Staging had no notice, so this one is whole.
-            if ($which === 'staging') {
-                echo '<div class="notice notice-error"><p><strong>' . esc_html__('The staging folder can be read from the web.', 'wpbr-bulk-replace') . '</strong> '
-                    . esc_html__('New uploads are paused until it is private.', 'wpbr-bulk-replace') . '</p></div>';
-            } else {
-                echo '<div class="notice notice-error"><p><strong>' . esc_html__('New replacements are paused.', 'wpbr-bulk-replace') . '</strong> '
-                    . esc_html__('A backup cannot be made until the backups folder is private, and a file is not replaced without one.', 'wpbr-bulk-replace') . '</p>';
-                wpbr_render_delete_exposed_backups_form();
-                echo '</div>';
-            }
-        } elseif ($status === 'unknown' && $which === 'staging' && !wpbr_privacy_gate('staging')['allow']) {
+            $exposed[$which] = $verdict;
+        } elseif ($status === 'unknown' && $which === 'staging' && !wpbr_privacy_gate('staging')['allow'] && wpbr_find_attestation('staging') === null) {      // warn only when the gate does not allow it AND no deployer attestation for exactly this folder and site answers the notice's own question
             // The backups folder's warning is the long-standing one in wp-bulk-replace.php; staging had none.
             echo '<div class="notice notice-warning"><p><strong>' . esc_html__('Could not verify that the staging folder is private.', 'wpbr-bulk-replace') . '</strong> '
                 . esc_html(isset($verdict['detail']) ? $verdict['detail'] : '') . ' '
                 . esc_html__('New uploads are paused until it is shown to be private or the deployer attests to it in wp-config.php.', 'wpbr-bulk-replace') . '</p></div>';
         }
     }
+    if ($exposed) {
+        wpbr_render_exposed_storage_notice($exposed);
+    }
+}
+
+/**
+ * Whether the consolidated storage notice is drawn on this request, so the long-standing backups notice does not repeat it.
+ *
+ * @return bool
+ */
+function wpbr_storage_summary_covers() {
+    // The long-standing backups notice is set aside ONLY when the storage notice will certainly say the same thing: the same screen and person
+    // that notice draws for, the same verdict, and the notice actually hooked. Otherwise the long-standing one stays: never silence the only warning.
+    // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Reading which screen this is; nothing is changed by it.
+    $page = isset($_GET['page']) ? sanitize_key(wp_unslash($_GET['page'])) : '';
+    if (!current_user_can('manage_options') || strpos($page, 'wpbr-') !== 0) return false;
+    if (!function_exists('wpbr_render_exposed_storage_notice') || !has_action('admin_notices', 'wpbr_render_privacy_notices')) return false;
+    $verdict = wpbr_check_dir_exposure('backups');
+    return isset($verdict['status']) && $verdict['status'] === 'exposed';
+}
+
+/**
+ * One notice for every storage folder that can be read from the web: what is paused, what to do, the delete action for exposed backups, and the
+ * technical cause one click away. It is an error, it is always shown, and it never offers a way past the gate.
+ *
+ * @param array<string,array> $exposed Verdicts of the exposed folders by purpose (`backups`, `staging`).
+ * @return void
+ */
+function wpbr_render_exposed_storage_notice(array $exposed) {
+    $both = isset($exposed['backups']) && isset($exposed['staging']);
+    if ($both) {
+        $headline = __('Changes are paused because the storage folders aren\'t private.', 'wpbr-bulk-replace');
+    } elseif (isset($exposed['backups'])) {
+        $headline = __('New replacements are paused because the backups folder isn\'t private.', 'wpbr-bulk-replace');
+    } else {
+        $headline = __('New uploads are paused because the staging folder isn\'t private.', 'wpbr-bulk-replace');
+    }
+    echo '<div class="notice notice-error wpbr-storage-blocked"><p><strong>' . esc_html($headline) . '</strong></p><ul style="list-style:disc;margin-left:20px;">';
+    if (isset($exposed['backups'])) {
+        echo '<li>' . esc_html__('Backups folder: its files can be read from the web. A backup cannot be made until the backups folder is private, and a file is not replaced without one.', 'wpbr-bulk-replace') . '</li>';
+    }
+    if (isset($exposed['staging'])) {
+        echo '<li>' . esc_html__('Staging folder: its files can be read from the web. New uploads are paused until it is private.', 'wpbr-bulk-replace') . '</li>';
+    }
+    echo '</ul><p>' . esc_html__('To fix it, ask whoever runs the server to deny web access to the folder, or move it outside the web root.', 'wpbr-bulk-replace');
+    $help = function_exists('wpbr_help_link') ? wpbr_help_link('core.settings.overview', __('Where staging and backups live', 'wpbr-bulk-replace')) : '';
+    if ($help !== '') {
+        echo ' ' . wp_kses_post($help);
+    }
+    echo '</p>';
+    if (isset($exposed['backups'])) {
+        wpbr_render_delete_exposed_backups_form();
+    }
+    echo '<details><summary>' . esc_html__('Technical details', 'wpbr-bulk-replace') . '</summary>';
+    foreach ($exposed as $which => $verdict) {
+        if (!empty($verdict['detail'])) {
+            echo '<p>' . esc_html($verdict['detail']) . '</p>';
+        }
+    }
+    if (isset($exposed['backups'])) {
+        echo '<p>' . wp_kses_post(sprintf(
+            /* translators: %s is a folder name. */
+            __('Backups are copies of live documents, so anyone who guesses a filename can download them. The plugin writes <code>.htaccess</code> and <code>web.config</code> rules, but those are ignored by nginx &mdash; ask whoever runs the server to deny access to <code>%s</code>, or move the folder outside <code>uploads</code> using the Backups folder setting.', 'wpbr-bulk-replace'),
+            esc_html(basename(wpbr_backups_dir()))
+        )) . '</p>';
+    }
+    echo '</details></div>';
 }
 
 /**

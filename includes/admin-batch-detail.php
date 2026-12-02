@@ -584,10 +584,16 @@ function wpbr_render_step_match($batch, $batch_id, $candidates) {
     echo "</form>";
 
     wpbr_inline_open('style');
-    echo ".wpbr-chip{display:flex;align-items:center;gap:6px;background:#2271b1;color:#fff;padding:4px 10px;border-radius:14px;font-size:13px;cursor:grab;}";
+    // The admin stylesheet gives every `.wpbr-chip` (the header's meta chips) a pale background and dark-blue text at higher specificity than the
+    // rules above, which left these chips' white arrows and x white-on-pale: present, but invisible. The picker's chips are scoped by id so
+    // they keep their own colours, and each control is a 24px target with a focus ring that shows on the blue chip.
+    echo ".wpbr-chip{display:flex;align-items:center;gap:2px;background:#2271b1;color:#fff;padding:2px 4px 2px 12px;border-radius:14px;font-size:13px;cursor:grab;}";
+    echo ".wpbr-admin #wpbr_meta_chip_list .wpbr-chip{display:flex;align-items:center;gap:2px;background:#135e96;color:#fff;padding:2px 4px 2px 12px;border-radius:14px;font-size:13px;max-width:100%;}";
+    echo "#wpbr_meta_chip_list .wpbr-chip > span{min-width:0;overflow-wrap:anywhere;margin-right:4px;}";
     echo ".wpbr-chip.dragging{opacity:0.4;}";
-    echo ".wpbr-chip button{background:transparent;border:0;color:#fff;cursor:pointer;padding:0 2px;font-size:13px;line-height:1;}";
-    echo ".wpbr-chip button:focus{outline:2px solid #fff;outline-offset:1px;}";
+    echo "#wpbr_meta_chip_list .wpbr-chip button{background:transparent;border:0;border-radius:50%;color:#fff;cursor:pointer;min-width:24px;height:24px;padding:0;font-size:16px;line-height:1;display:inline-flex;align-items:center;justify-content:center;}";
+    echo "#wpbr_meta_chip_list .wpbr-chip button:hover{background:rgba(255,255,255,.25);}";
+    echo "#wpbr_meta_chip_list .wpbr-chip button:focus{outline:2px solid #fff;outline-offset:-2px;box-shadow:0 0 0 2px #1d2327;}";
     wpbr_inline_close();
     wpbr_print_inline_error_style();
 
@@ -954,6 +960,15 @@ function wpbr_confidence_info($item) {
  * @return string
  */
 function wpbr_score_short_label($item, $conf) {
+    // A match that is not a similarity score says what it is, in the same words the accessible name uses. Without this a remembered or
+    // hand-set row was drawn "High" or "Low 62%" beside a screen-reader label saying "From a previous decision" / "Set manually".
+    if ($item->matched_post_id) {
+        $kind = wpbr_match_kind_of($item);
+        $scoreless = ($item->confidence_score === null || $item->confidence_score === '');
+        if ($kind !== WPBR_MATCH_EXACT && ($kind === WPBR_MATCH_REMEMBERED || $scoreless)) {
+            return $conf['label'];
+        }
+    }
     $tier = wpbr_confidence_tier_key($item);
     $names = array(
         'exact'  => __('Exact', 'wpbr-bulk-replace'),
@@ -1281,8 +1296,8 @@ function wpbr_render_step_review($batch, $batch_id, $items, $candidates) {
         wpbr_help_link_echo('error.collision-detected', __('Why this blocks the run', 'wpbr-bulk-replace'));
         echo "</p>";
         echo "<ul>";
-        foreach ($collisions['blocking'] as $c) {
-            echo "<li>".esc_html($c['label'])."<br>";
+        foreach ($collisions['blocking'] as $gi => $c) {
+            echo "<li data-conflict-group=\"g" . intval($gi) . "\">".esc_html($c['label'])."<br>";
             foreach ($c['items'] as $index => $cn) {
                 if ($index > 0) echo ', ';
                 echo "<code>".esc_html($cn->staged_filename)."</code>";
@@ -1340,7 +1355,8 @@ function wpbr_render_step_review($batch, $batch_id, $items, $candidates) {
             echo "<td>".esc_html($h->source_filename ? $h->source_filename : $unknown)."</td>";
             echo "<td>".esc_html(number_format_i18n($h->row_count))."</td>";
             echo "<td>".esc_html($user ? $user->display_name : $unknown)."</td>";
-            echo "<td><a href=\"".esc_url($undo_url)."\" class=\"button button-small\" onclick=\"return confirm('".esc_js(__('Undo this import? Every row it changed will be restored to its previous state.', 'wpbr-bulk-replace'))."');\">" . esc_html__('Undo', 'wpbr-bulk-replace') . "</a></td>";
+            // Asked in the page like every other rollback (admin-dialog.php): a link that carries its question, and Confirm follows it.
+            echo "<td><a href=\"".esc_url($undo_url)."\" class=\"button button-small\" data-wpbr-confirm-title=\"".esc_attr__('Undo this import? Every row it changed will be restored to its previous state.', 'wpbr-bulk-replace')."\" data-wpbr-confirm=\"\" data-wpbr-confirm-label=\"".esc_attr__('Undo', 'wpbr-bulk-replace')."\">" . esc_html__('Undo', 'wpbr-bulk-replace') . "</a></td>";
             echo "</tr>";
         }
         echo "</tbody></table>";
@@ -1987,7 +2003,28 @@ function wpbr_render_step_review($batch, $batch_id, $items, $candidates) {
     echo "if (back) { if (!back.hasAttribute('tabindex') && back.tagName === 'TABLE') { back.setAttribute('tabindex', '-1'); } back.focus(); }";
     echo "}); }";
     // A save can end the conflict (a row skipped, or moved to another post): the review script calls this after saving, and the view drops back.
-    echo "window.wpbrAfterSave = function(){ if (isolate) { refreshAll(); } };";
+    // It also recounts what the conflict notice and the Conflicts chip say, from what is SAVED on the rows (data-status / data-post-id), so they do not
+    // go on claiming conflicts a save has just resolved. The notice is only ever made smaller here: it never invents a conflict the server did not find.
+    echo "function recountConflicts(){";
+    echo "var groups = {};";
+    echo "Array.prototype.forEach.call(document.querySelectorAll('#wpbr_active_table tbody tr[data-conflict-group]'), function(r){ var g = r.dataset.conflictGroup; if (!g) return; (groups[g] = groups[g] || []).push(r); });";
+    echo "var live = 0, rowsLive = 0;";
+    echo "Object.keys(groups).forEach(function(g){";
+    echo "var by = {}, most = 0;";
+    echo "groups[g].forEach(function(r){ if (r.dataset.status === 'skip') return; var p = r.dataset.postId; by[p] = (by[p] || 0) + 1; if (by[p] > most) most = by[p]; });";
+    echo "var on = most >= 2; groups[g].forEach(function(r){ var c = on && r.dataset.status !== 'skip' && by[r.dataset.postId] >= 2; r.dataset.conflict = c ? '1' : '0'; if (c) { rowsLive++; } });";
+    echo "var li = document.querySelector('.wpbr-conflict-notice li[data-conflict-group=\"' + g + '\"]'); if (li) { li.hidden = !on; }";
+    echo "if (on) { live++; }";
+    echo "});";
+    echo "var chipDot = document.querySelector('[data-filter-conflict] .wpbr-count-dot'); if (chipDot) { chipDot.textContent = String(rowsLive); }";
+    echo "var notice = document.querySelector('.wpbr-conflict-notice');";
+    echo "if (notice) {";
+    echo "var title = notice.querySelector('.wpbr-conflict-notice__title');";
+    echo "if (live > 0 && title) { title.textContent = window.wpbrFmt(live === 1 ? L.conflictsOne : L.conflictsMany, live); }";
+    echo "if (live === 0) { notice.setAttribute('aria-label', L.conflictsNone); notice.innerHTML = ''; var p = document.createElement('p'); p.setAttribute('role', 'status'); p.textContent = L.conflictsNone; notice.appendChild(p); notice.className = 'notice notice-success wpbr-conflict-notice wpbr-persist'; }";
+    echo "}";
+    echo "}";
+    echo "window.wpbrAfterSave = function(){ recountConflicts(); if (isolate) { refreshAll(); } };";
 
     echo "})();";
     wpbr_inline_close();
@@ -2980,6 +3017,12 @@ function wpbr_review_js_l10n() {
         'isolateBanner'  => __('Showing only the %1$s files matched to the same %2$s. Fix or skip all but one, then save.', 'wpbr-bulk-replace'),
         'isolateOff'     => __('Showing all files again.', 'wpbr-bulk-replace'),
         'isolateResolved'=> __('That conflict is resolved. Showing all files again.', 'wpbr-bulk-replace'),
+        // The conflict notice's own sentences (the same message ids the server draws it with), so a save can recount it without a reload.
+        /* translators: %s is a number of conflicts. */
+        'conflictsOne'   => _n('%s conflict needs resolving.', '%s conflicts need resolving.', 1, 'wpbr-bulk-replace'),
+        /* translators: %s is a number of conflicts. */
+        'conflictsMany'  => _n('%s conflict needs resolving.', '%s conflicts need resolving.', 2, 'wpbr-bulk-replace'),
+        'conflictsNone'  => __('No conflicts are left.', 'wpbr-bulk-replace'),
     );
 }
 
@@ -3177,12 +3220,13 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
     $n_pending_replace = 0; $n_pending_new = 0;
     $n_replaced = 0; $n_attached = 0; $n_verified = 0; $n_unverified = 0;
     foreach ($rows as $it) {
-        $ready = in_array($it->status, array('matched','confirmed_new_attach'), true);
+        $ready = !wpbr_item_attach_incomplete($it) && in_array($it->status, array('matched','confirmed_new_attach'), true);
         $d = wpbr_resolve_destination($it, $batch);
         $is_overwrite = ($d && in_array($d['mode'], array('overwrite','repair'), true));
         if ($ready) {
             if ($is_overwrite) $n_pending_replace++; else $n_pending_new++;
         } else {
+            if (wpbr_item_attach_incomplete($it)) continue;   // neither attached nor replaced; shown on its own row
             if ($it->created_attachment_id && empty($it->backup_path)) $n_attached++; else $n_replaced++;
             if (in_array($it->status, array('verified','cleaned_up'), true)) $n_verified++; else $n_unverified++;   // processed and not yet marked verified
         }
@@ -3303,6 +3347,8 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
     echo "</div>";
 
     // ---------- toolbar ----------
+    // The in-page question Roll Back and Delete Backups ask (also printed on the Review step; printed once per page).
+    wpbr_dialog_support_print();
     echo "<div class=\"wpbr-rep-toolbar\">";
     echo "<div id=\"wpbr_toolbar_actions\" style=\"display:flex;gap:8px;align-items:center;flex-wrap:wrap;width:100%;\">";
     echo "<button type=\"button\" id=\"wpbr_run_selected\" class=\"button button-primary\" disabled>" . esc_html__('Backup & Replace', 'wpbr-bulk-replace') . "</button>";
@@ -3327,7 +3373,9 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
     // aria-valuenow, so it is hidden from assistive tech rather than read twice.
     echo "<div id=\"wpbr_run_bar\" role=\"progressbar\" aria-valuemin=\"0\" aria-valuemax=\"100\" aria-valuenow=\"0\" aria-labelledby=\"wpbr_run_title\" style=\"flex:1;min-width:200px;height:20px;background:#f0f0f1;border-radius:10px;overflow:hidden;position:relative;\">";
     echo "<div id=\"wpbr_run_fill\" style=\"height:100%;width:0;background:linear-gradient(90deg,#2271b1,#4f94d4);transition:width .25s ease;\"></div>";
-    echo "<span id=\"wpbr_run_pct\" aria-hidden=\"true\" style=\"position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;color:#1d2327;\">0%</span>";
+    // THE FIGURE SITS ON A SOLID DARK LABEL. Dark text straight on the bar was unreadable wherever the blue fill ran under it (and white text
+    // would be unreadable on the empty grey track), so the label carries its own background and reads the same at 0%, 50% and 100%.
+    echo "<span id=\"wpbr_run_pct\" aria-hidden=\"true\" style=\"position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);padding:0 8px;border-radius:9px;background:#1d2327;font-size:11px;line-height:16px;font-weight:600;color:#fff;\">0%</span>";
     echo "</div>";
     echo "<span id=\"wpbr_progress_label\" class=\"wpbr-rep-count\" style=\"white-space:nowrap;\" aria-live=\"polite\"></span>";
     echo "<button type=\"button\" id=\"wpbr_toggle_log\" class=\"button button-small\" aria-expanded=\"false\" aria-controls=\"wpbr_progress_log\">" . esc_html__('Show details', 'wpbr-bulk-replace') . "</button>";
@@ -3358,7 +3406,8 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
     foreach ($rows as $it) {
         $dest = wpbr_resolve_destination($it, $batch);
         $mode = $dest ? $dest['mode'] : 'new';
-        $is_ready = in_array($it->status, array('matched','confirmed_new_attach'), true);
+        $incomplete = wpbr_item_attach_incomplete($it);   // a file was created but the field never accepted it: not ready, and Roll Back removes it
+        $is_ready = !$incomplete && in_array($it->status, array('matched','confirmed_new_attach'), true);
         $is_verified = in_array($it->status, array('verified','cleaned_up'), true);
         $created = $it->created_attachment_id ? true : false;
         // A row that created an attachment AND has a backup replaced an existing document under a new name; only a row that never had a backup was a plain attach.
@@ -3366,6 +3415,7 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
         $has_backup = ($it->backup_path && file_exists($it->backup_path));
         $can_rollback = (!$is_ready) && ($created || $has_backup);
         if ($is_ready) { $stage = ($mode === 'new') ? 'pending_new' : 'pending_overwrite'; }
+        elseif ($incomplete) { $stage = 'incomplete'; }
         else { $stage = $attached_only ? 'attached' : 'replaced'; }
         $hay = strtolower($it->staged_filename.' '.$it->matched_post_title);
 
@@ -3421,6 +3471,8 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
             } else {
                 echo "<span class=\"wpbr-action-pill wpbr-pill-pending\" style=\"border-color:#a7d0a8;color:#1d5b1f;\">" . esc_html__('New attachment', 'wpbr-bulk-replace') . "</span>";
             }
+        } elseif ($incomplete) {
+                echo "<span class=\"wpbr-action-pill wpbr-pill-pending\" style=\"border-color:#d6a545;color:#8a6116;\" title=\"" . esc_attr__('A file was created but the field did not accept it, so the page is unchanged. Roll Back removes the created file; the row can then be run again.', 'wpbr-bulk-replace') . "\">" . esc_html__('Not attached — roll back', 'wpbr-bulk-replace') . "</span>";
         } elseif ($attached_only) {
                 echo "<span class=\"wpbr-action-pill wpbr-pill-done\" style=\"background:#1d5b1f;\">&#10003; " . esc_html__('Attached', 'wpbr-bulk-replace') . "</span>";
             } elseif ($created) {
@@ -3822,18 +3874,20 @@ function wpbr_render_step_replace($batch_id, $eligible_count, $items, $batch) {
     echo "if (!confirm(fmt(pick(L.buttons.run.confirmOne, L.buttons.run.confirmMany, ids.length), ids.length) + skipNote(ids.length))) return;";
     echo "runQueue('wpbr_process_chunk', ids, btnRun, 'run'); });";
 
-    echo "btnRoll.addEventListener('click', function(){";
-    echo "var ids = idsOf(subsetFor('roll'));";
-    echo "if (!confirm(fmt(pick(L.buttons.roll.confirmOne, L.buttons.roll.confirmMany, ids.length), ids.length) + '\\n\\n' + L.buttons.roll.confirmNote)) return;";
-    echo "runQueue('wpbr_rollback_chunk', ids, btnRoll, 'roll'); });";
+    // Roll Back and Delete Backups ask in the page, in one window that names the count and the consequence (admin-dialog.php), not in a
+    // native prompt that a browser can suppress ("prevent this page from creating more dialogs") and that cannot be read as a dialog.
+    echo "function askThenRun(btn, key, run){";
+    echo "var ids = idsOf(subsetFor(key)); var B = L.buttons[key];";
+    echo "var go = function(){ run(ids); };";
+    echo "if (!window.wpbrConfirm) { if (confirm(fmt(pick(B.confirmOne, B.confirmMany, ids.length), ids.length) + '\\n\\n' + B.confirmNote)) go(); return; }";
+    echo "window.wpbrConfirm(btn, { title: fmt(pick(B.confirmOne, B.confirmMany, ids.length), ids.length), body: B.confirmNote, label: B.label }, go);";
+    echo "}";
+    echo "btnRoll.addEventListener('click', function(){ askThenRun(btnRoll, 'roll', function(ids){ runQueue('wpbr_rollback_chunk', ids, btnRoll, 'roll'); }); });";
 
     echo "btnVerify.addEventListener('click', function(){";
     echo "runQueue('wpbr_mark_verified', idsOf(subsetFor('verify')), btnVerify, 'verify'); });";
 
-    echo "btnDelete.addEventListener('click', function(){";
-    echo "var ids = idsOf(subsetFor('delete'));";
-    echo "if (!confirm(fmt(pick(L.buttons.delete.confirmOne, L.buttons.delete.confirmMany, ids.length), ids.length) + '\\n\\n' + L.buttons.delete.confirmNote)) return;";
-    echo "runQueue('wpbr_delete_backups', ids, btnDelete, 'delete'); });";
+    echo "btnDelete.addEventListener('click', function(){ askThenRun(btnDelete, 'delete', function(ids){ runQueue('wpbr_delete_backups', ids, btnDelete, 'delete'); }); });";
 
     echo "var saved = window.wpbrLoadFilters ? window.wpbrLoadFilters(storeKey) : null;";
     echo "if (saved) {";
@@ -4494,6 +4548,14 @@ function wpbr_handle_combine_files($batch_id, $selected_ids, $combine_order = ''
     $paths = array();
     $names = array();
     foreach ($items as $item) {
+        if (wpbr_item_recovery_bound($item)) {        // folding a row that holds the only record of a created file into another would discard that record
+            echo "<div class=\"notice notice-error\"><p>" . esc_html(sprintf(
+                /* translators: %s is a filename. */
+                __('"%s" created a file that has to be rolled back first, so it cannot be combined.', 'wpbr-bulk-replace'),
+                $item->staged_filename
+            )) . "</p></div>";
+            return;
+        }
         $ext = strtolower(pathinfo($item->staged_filename, PATHINFO_EXTENSION));
         if ($ext !== 'pdf') {
             echo "<div class=\"notice notice-error\"><p>" . esc_html(sprintf(
@@ -4647,7 +4709,7 @@ function wpbr_handle_delete_items($batch_id, $selected_ids) {
     $blocked = 0;
     $held    = 0;
     foreach ($items as $item) {
-        if ($item->status === 'needs_attention') {
+        if ($item->status === 'needs_attention' || wpbr_item_recovery_bound($item)) {      // a row holding the only record of a created file is rolled back first, never deleted
             $held++;
             continue;
         }
@@ -5084,7 +5146,7 @@ function wpbr_handle_import_csv($batch_id) {
             $batch_id, trim($data['staged_filename'])
         ));
         if (!$existing) continue;
-        if (in_array($existing->status, array('combined', 'replaced', 'verified', 'needs_attention'), true)) {
+        if (in_array($existing->status, array('combined', 'replaced', 'verified', 'needs_attention'), true) || wpbr_item_recovery_bound($existing)) {
             $protected_skipped++;
             continue;
         }
@@ -5234,7 +5296,9 @@ function wpbr_handle_undo_import($batch_id, $import_uuid) {
     foreach ($log_rows as $log) {
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; this read decides what the next write does, so it is never cached (docs/PLUGIN-CHECK.md).
         $current = $wpdb->get_row($wpdb->prepare("SELECT status FROM {$wpdb->prefix}wpbr_batch_items WHERE id = %d", $log->item_id));
-        if ($current && in_array($current->status, array('combined', 'replaced', 'verified'), true)) {
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- this read decides whether the write below is allowed, so it is never cached.
+        $bound = $current ? (int) $wpdb->get_var($wpdb->prepare("SELECT created_attachment_id FROM {$wpdb->prefix}wpbr_batch_items WHERE id = %d", $log->item_id)) : 0;
+        if ($current && (in_array($current->status, array('combined', 'replaced', 'verified'), true) || ($bound > 0 && in_array($current->status, array('matched', 'confirmed_new_attach'), true)))) {
             continue;
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; a write, and nothing here is cached, so there is nothing to invalidate.

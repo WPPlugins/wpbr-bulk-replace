@@ -160,6 +160,19 @@ function wpbr_intent_columns() {
     return array('intent_state', 'intent_attempt', 'intent_base_sha', 'intent_new_sha', 'adapter_id', 'written_sha');
 }
 
+/** The columns DB 3.2 adds to the items table: the evidence recorded before a created file's field is written (see wpbr_created_preflight()). */
+function wpbr_created_columns() {
+    return array('created_path', 'created_location', 'created_sha256');
+}
+
+/** Are all the DB 3.2 columns present? Checked against the live schema, never assumed. */
+function wpbr_created_columns_present() {
+    global $wpdb;
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- The plugin's own table; a schema read that decides whether the version may be bumped, so it is never cached.
+    $have = (array) $wpdb->get_col("SHOW COLUMNS FROM {$wpdb->prefix}wpbr_batch_items");
+    return !array_diff(wpbr_created_columns(), $have);
+}
+
 /** Are all the DB 3.0 columns present? Checked against the live schema, never assumed. */
 function wpbr_intent_columns_present() {
     global $wpdb;
@@ -212,6 +225,9 @@ function wpbr_create_tables() {
         notes text NULL,
         backup_path varchar(500) NULL,
         created_attachment_id bigint(20) unsigned NULL,
+        created_path varchar(500) NULL,
+        created_location varchar(191) NULL,
+        created_sha256 char(64) NULL,
         previous_meta_value varchar(500) NULL,
         processed_at datetime NULL,
         original_sha256 char(64) NULL,
@@ -268,7 +284,7 @@ function wpbr_create_tables() {
     // The version is bumped only once every column of this release is verified present. A request that dies in between
     // (or a database user that cannot ALTER) leaves the old version, the engine keeps running as it did, and the next
     // request completes the step: dbDelta only adds what is missing, so re-running it is a no-op.
-    if (wpbr_intent_columns_present() && wpbr_actor_columns_present()) {
+    if (wpbr_intent_columns_present() && wpbr_actor_columns_present() && wpbr_created_columns_present()) {
         update_option('wpbr_db_version', WPBR_DB_VERSION);
     }
 }

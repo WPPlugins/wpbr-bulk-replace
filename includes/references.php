@@ -154,6 +154,12 @@ function wpbr_register_reference_provider($id, array $provider) {
         // see `wpbr_reference_prime()`.
         'prime' => isset($provider['prime']) && is_callable($provider['prime'])
                    ? $provider['prime'] : null,
+        // OPTIONAL: may a file be ATTACHED for the first time at this location of this post? Receives ($post_id, $location) and answers
+        // true, or a non-empty string saying why not. It is only ever asked about a post whose location holds nothing yet (a post with a
+        // file is replaced, not attached), and it is asked again when the row runs, so a post that stopped being eligible after it was
+        // matched is refused instead of getting an orphan file. A provider without it accepts every post, as before.
+        'eligible' => isset($provider['eligible']) && is_callable($provider['eligible'])
+                   ? $provider['eligible'] : null,
     );
     return true;
 }
@@ -615,6 +621,35 @@ function wpbr_reference_current($batch, $post_id) {
         'value'    => '',
         'found'    => false,
     );
+}
+
+/**
+ * May a NEW file be attached to this post at all? The invariant the engine needs before it creates anything.
+ *
+ * A post that already holds a file is not asked: replacing is not attaching. For a post with nothing at any configured location, the
+ * provider that owns the location the engine would write to is asked (`eligible`). A refusal means the location can never accept a
+ * first file for this post - a variable product's parent has no downloads of its own - so matching, manual selection and the run
+ * itself all treat the post as not a destination, rather than creating a file the field then refuses.
+ *
+ * @param object|null $batch   The batch row, or a context from wpbr_reference_context().
+ * @param int         $post_id Post that would receive the file.
+ * @return array { @type bool $ok; @type string $reason Why not, '' when ok; @type string $location Where the file would go. }
+ */
+function wpbr_reference_attach_eligibility($batch, $post_id) {
+    $current = wpbr_reference_current($batch, $post_id);
+    if ($current['found'] || $current['location'] === '') {
+        return array('ok' => true, 'reason' => '', 'location' => $current['location']);
+    }
+    $provider = wpbr_reference_provider_for($batch, $current['location']);
+    if (empty($provider['eligible'])) {
+        return array('ok' => true, 'reason' => '', 'location' => $current['location']);
+    }
+    $answer = call_user_func($provider['eligible'], (int) $post_id, $current['location']);
+    if ($answer === true) {
+        return array('ok' => true, 'reason' => '', 'location' => $current['location']);
+    }
+    $reason = is_string($answer) && $answer !== '' ? $answer : __('This item cannot receive a new file at the chosen field.', 'wpbr-bulk-replace');
+    return array('ok' => false, 'reason' => $reason, 'location' => $current['location']);
 }
 
 /**

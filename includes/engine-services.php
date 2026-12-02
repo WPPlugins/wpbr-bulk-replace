@@ -217,15 +217,25 @@ function wpbr_set_row_match($batch_id, $item_id, $post_id, array $fields = array
     $row = isset($ctx['row']) ? $ctx['row'] : null;
     if (!$row) {
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; this read decides what the next write does, so it is never cached (docs/PLUGIN-CHECK.md).
-        $row = $wpdb->get_row($wpdb->prepare("SELECT id, staged_filename, matched_post_id, status FROM {$wpdb->prefix}wpbr_batch_items WHERE id = %d AND batch_id = %d", $item_id, $batch_id));
+        $row = $wpdb->get_row($wpdb->prepare("SELECT id, staged_filename, matched_post_id, status, created_attachment_id, created_path, created_location FROM {$wpdb->prefix}wpbr_batch_items WHERE id = %d AND batch_id = %d", $item_id, $batch_id));
     }
     if (!$row) return false;
     // A file waiting for attention is not edited from the review form: not its match, its name, its notes or its status.
     if ($row->status === 'needs_attention') return false;
+    // A row holding a created file the field never accepted keeps its post and location until it is rolled back (that record is the only way to undo it).
+    if (!property_exists($row, 'created_attachment_id')) {          // a caller's own narrow SELECT may not carry the recovery columns: read them, never assume
+        $extra = $wpdb->get_row($wpdb->prepare("SELECT created_attachment_id FROM {$wpdb->prefix}wpbr_batch_items WHERE id = %d", $item_id));    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- this read decides whether a write is allowed, so it is never cached
+        $row = (object) array_merge((array) $row, array('created_attachment_id' => $extra ? $extra->created_attachment_id : null));
+    }
+    if (wpbr_item_recovery_bound($row)) return false;
 
     $batch_row = array_key_exists('batch', $ctx) ? $ctx['batch'] : wpbr_get_batch($batch_id);
 
     $post_id    = ($post_id !== '' && $post_id !== null) ? intval($post_id) : null;
+    // A NEWLY chosen post that could never receive a first file at this field is not a destination, however it was reached.
+    if ($post_id && $post_id !== (int) $row->matched_post_id && $batch_row && !wpbr_reference_attach_eligibility($batch_row, $post_id)['ok']) {
+        return false;
+    }
     $post_title = $post_id ? wpbr_clean_title(get_the_title($post_id)) : null;
 
     $rename_to = wpbr_clean_rename(isset($fields['rename_to']) ? (string) $fields['rename_to'] : '');   // a row's stored name is tidied when the row is saved, never in bulk
@@ -397,7 +407,10 @@ function wpbr_review_save_rows($batch_id, array $rows) {
                         // Only a row the person edited or picked counts as reviewed; a row sent just because a suggested file name was shown does not.
                         'reviewed'    => $manual_pick || !empty($r['touched']),
                     ), array('row' => $row, 'batch' => $batch));
-                    if ($res === false) { $out['result'] = 'refused'; $out['reason'] = 'not_editable'; } else { $out['result'] = 'saved'; }
+                    if ($res === false) {
+                        $out['result'] = 'refused';
+                        $out['reason'] = ($post_id && (int) $post_id !== (int) $row->matched_post_id && !wpbr_reference_attach_eligibility($batch, $post_id)['ok']) ? 'not_attachable' : 'not_editable';
+                    } else { $out['result'] = 'saved'; }
                 }
             }
         }
@@ -468,6 +481,387 @@ function wpbr_review_log_save($batch_id, $run_id, array $counts) {
 }
 
 /**
+ * Has this row created a file that the field never accepted?
+ *
+ * THE DURABLE, EXPLICIT RECOVERABLE STATE. A new-attachment run records `created_attachment_id` before it writes the field (so a crash
+ * can still be undone). If the write then fails and the engine cannot fully clean up after itself, the row keeps that record and its
+ * status stays `confirmed_new_attach` (or `matched` for a replace-and-rename). That combination - ready to run, yet holding a created attachment - is this state:
+ * Roll Back is available for it, running it again is refused, and the screen says so. A row that was cleaned up has no created
+ * attachment and is simply ready again.
+ *
+ * @param object $item The row.
+ * @return bool
+ */
+function wpbr_item_field_holds_created_file($batch, $item) {
+    if (!is_object($item) || empty($item->created_attachment_id) || empty($item->matched_post_id)) {
+        return false;
+    }
+    $where = wpbr_created_field_value($batch, $item);
+    return wpbr_value_is_created_file($where['value'], wpbr_created_identity($item));
+}
+
+/**
+ * The exact identity of the file a row created: the attachment id, the validated full destination path and its URL.
+ *
+ * The path is the one RECORDED BEFORE THE FIELD WAS WRITTEN (`created_path`), so it survives the attachment being deleted. Only a row from before that
+ * column existed falls back to what the attachment says today.
+ *
+ * @param object $item The row.
+ * @return array{id:int,path:string,url:string,recorded:bool}
+ */
+function wpbr_created_identity($item) {
+    $id       = isset($item->created_attachment_id) ? (int) $item->created_attachment_id : 0;
+    $recorded = !empty($item->created_path);
+    $path     = $recorded ? wp_normalize_path((string) $item->created_path) : '';
+    if (!$recorded && $id > 0) {
+        $path = wp_normalize_path((string) get_attached_file($id));      // legacy rows only: nothing was recorded, so the live attachment is the only evidence there is
+    }
+    // For a recorded row the URL comes from the RECORDED path, never from the live attachment: a moved or reused attachment must not change what counts as "the created file".
+    $url = ($id > 0 && !$recorded) ? (string) wp_get_attachment_url($id) : '';
+    if ($url === '' && $path !== '') {
+        $dir  = wp_upload_dir();
+        $base = wp_normalize_path(rtrim($dir['basedir'], '/')) . '/';
+        if (strpos($path, $base) === 0) {
+            $url = rtrim($dir['baseurl'], '/') . '/' . substr($path, strlen($base));
+        }
+    }
+    return array('id' => $id, 'path' => $path, 'url' => $url, 'recorded' => $recorded);
+}
+
+/**
+ * Is a path really inside this site's uploads folder? CANONICAL, not lexical: dot segments, a symlinked file and a symlinked parent that leads out are all refused.
+ *
+ * @return array{ok:bool,code:string}
+ */
+function wpbr_path_contained_in_uploads($path) {
+    $path = wp_normalize_path((string) $path);
+    $dir  = wp_upload_dir();
+    $base = realpath($dir['basedir']);
+    if ($path === '' || $base === false) {
+        return array('ok' => false, 'code' => 'path_outside_uploads');
+    }
+    $lexical = wp_normalize_path(rtrim($dir['basedir'], '/')) . '/';
+    if (preg_match('#(^|/)\.\.(/|$)#', $path) || strpos($path, $lexical) !== 0) {
+        return array('ok' => false, 'code' => 'path_outside_uploads');
+    }
+    if (is_link($path)) {
+        return array('ok' => false, 'code' => 'path_is_a_symlink');
+    }
+    $real = file_exists($path) ? realpath($path) : realpath(dirname($path));
+    if ($real === false) {
+        return array('ok' => file_exists($path) ? false : true, 'code' => 'path_outside_uploads');     // nothing there and no parent either: nothing to remove
+    }
+    if (strpos(wp_normalize_path($real) . '/', wp_normalize_path($base) . '/') !== 0) {
+        return array('ok' => false, 'code' => 'path_outside_uploads');
+    }
+    return array('ok' => true, 'code' => 'contained');
+}
+
+/**
+ * Other live references to the file a row created: -> array of "post:field" strings. Reuses the same discovery the replace path uses for shared files
+ * (wpbr_posts_referencing_file), once per configured field so a second field on the SAME post is seen as well as another post; the row's own post and location
+ * (where the engine put the file, and where the undo puts it back) are not "elsewhere". Also the attachment id in the configured fields and as a featured image.
+ *
+ * LIMIT, stated: a provider that stores something other than a URL or an attachment id (a gallery array, a page-builder blob) is only found if the existing
+ * discovery finds it; whatever else it keeps is not searched.
+ */
+function wpbr_created_file_other_references($batch, $item, $path, $attachment_id) {
+    global $wpdb;
+    $own_post = (int) $item->matched_post_id;
+    $own_loc  = isset($item->created_location) ? (string) $item->created_location : '';
+    $found    = array();
+    foreach (array_unique(array_map('strval', wpbr_reference_locations($batch))) as $key) {
+        if ($key === '') {
+            continue;
+        }
+        foreach (wpbr_posts_referencing_file(array($key), $path) as $post_id => $meta_key) {
+            if ((int) $post_id === $own_post && ($own_loc === '' || $own_loc === $key)) {
+                continue;
+            }
+            $found[] = $post_id . ':' . $key;
+        }
+        if ($attachment_id > 0) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- decides whether a file may be deleted, so never cached.
+            $ids = $wpdb->get_col($wpdb->prepare("SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value = %s", $key, (string) $attachment_id));
+            foreach ($ids as $post_id) {
+                if ((int) $post_id === $own_post && ($own_loc === '' || $own_loc === $key)) {
+                    continue;
+                }
+                $found[] = $post_id . ':' . $key;
+            }
+        }
+    }
+    if ($attachment_id > 0) {
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- decides whether a file may be deleted, so never cached.
+        $thumbs = $wpdb->get_col($wpdb->prepare("SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_thumbnail_id' AND meta_value = %s", (string) $attachment_id));
+        foreach ($thumbs as $post_id) {
+            $found[] = $post_id . ':_thumbnail_id';
+        }
+    }
+    return array_values(array_unique($found));
+}
+
+/**
+ * EVERYTHING that must be true before a created file may be touched, checked BEFORE the field is changed and before anything is deleted. -> array(ok, code, path).
+ *
+ *  - the attachment, if it still exists, owns EXACTLY the recorded path (not moved, not reused);
+ *  - the path is canonically inside the uploads folder;
+ *  - NO other attachment owns that exact path (every attachment, by exact `_wp_attached_file`, not a URL lookup), and no other recovery row has recorded it;
+ *  - the bytes at the path are still the bytes this row wrote (recorded hash); a missing attachment whose path now holds other bytes, or holds bytes nobody can vouch for, is refused;
+ *  - a LEGACY row (nothing recorded before the write) is only accepted while its live attachment still owns the file; otherwise it fails closed with `legacy_insufficient_evidence`.
+ */
+function wpbr_created_preflight($item) {
+    global $wpdb;
+    $fail = function ($code) { return array('ok' => false, 'code' => $code, 'path' => ''); };
+    $id       = (int) $item->created_attachment_id;
+    $recorded = trim((string) (isset($item->created_path) ? $item->created_path : ''));
+    $att      = $id > 0 ? get_post($id) : null;
+    $att_ok   = $att && $att->post_type === 'attachment';
+    $attached = $att_ok ? wp_normalize_path((string) get_attached_file($id)) : '';
+    if ($recorded === '') {
+        if (!$att_ok || $attached === '') {
+            return $fail('legacy_insufficient_evidence');
+        }
+        $path = $attached;
+    } else {
+        $path = wp_normalize_path($recorded);
+        if ($att_ok && $attached !== $path) {
+            return $fail('ownership_changed');
+        }
+    }
+    $in = wpbr_path_contained_in_uploads($path);
+    if (!$in['ok']) {
+        return $fail($in['code']);
+    }
+    $dir  = wp_upload_dir();
+    $base = wp_normalize_path(rtrim($dir['basedir'], '/')) . '/';
+    $rel  = substr($path, strlen($base));
+    // WordPress may store the path relative to uploads (normally) or absolute: both spellings of THIS file are ownership.
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- this read decides whether a file may be deleted, so it is never cached; every attachment is matched by its exact stored path.
+    $owners = $wpdb->get_col($wpdb->prepare("SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_wp_attached_file' AND meta_value IN (%s, %s) AND post_id <> %d", $rel, $path, $id));
+    if ($owners) {
+        return $fail('file_owned_by_another_attachment');
+    }
+    // Live references elsewhere: somebody may have started USING the new file. Undoing it would break them, so it is refused instead.
+    $batch = isset($item->batch_id) ? wpbr_get_batch((int) $item->batch_id) : null;
+    if ($batch) {
+        $shared = wpbr_created_file_other_references($batch, $item, $path, $id);
+        if ($shared) {
+            return $fail('file_in_use_elsewhere');
+        }
+    }
+    $items_tbl = wpbr_table_items();
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- the same decision, read fresh: no other recovery row may have recorded this file.
+    $others = $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$items_tbl} WHERE created_path = %s AND id <> %d", $path, isset($item->id) ? (int) $item->id : 0));
+    if ((int) $others > 0) {
+        return $fail('file_recorded_by_another_row');
+    }
+    if (file_exists($path)) {
+        $sha = trim((string) (isset($item->created_sha256) ? $item->created_sha256 : ''));
+        if ($sha !== '') {
+            if (wpbr_file_sha256($path) !== $sha) {
+                return $fail('bytes_changed');
+            }
+        } elseif (!$att_ok) {
+            return $fail('path_reused_or_unproven');        // no attachment owns it and no hash vouches for it
+        }
+    }
+    return array('ok' => true, 'code' => 'preflight_ok', 'path' => $path);
+}
+
+/**
+ * Where a file reference is, in a form two references can be compared by. NEVER A BASENAME: two files called a.pdf in different folders, or on
+ * different hosts, are different files.
+ *
+ * `id:N` (an attachment id), `path:/abs/normalized` (a file in this site's uploads: a path, or a URL on this site), `ref:scheme://...` (host-managed
+ * storage) or `url:host/path` (a URL on any other host). Query strings and fragments are not part of the identity; the host is compared lowercase.
+ *
+ * @param string $value A stored reference.
+ * @return string '' when there is nothing to compare.
+ */
+function wpbr_location_identity($value) {
+    $value = trim((string) $value);
+    if ($value === '') {
+        return '';
+    }
+    if (ctype_digit($value)) {
+        return 'id:' . (int) $value;
+    }
+    $clean = wpbr_url_without_decoration($value);
+    if (!preg_match('#^https?://#i', $clean) && function_exists('wpbr_ref_is_stream_uri') && wpbr_ref_is_stream_uri($clean)) {
+        return 'ref:' . $clean;
+    }
+    $dir  = wp_upload_dir();
+    $base = wp_normalize_path(rtrim($dir['basedir'], '/')) . '/';
+    $norm = wp_normalize_path($clean);
+    if ($norm !== '' && $norm[0] === '/' && strpos($norm, $base) === 0) {
+        return 'path:' . $norm;
+    }
+    $parts = wp_parse_url($clean);
+    if (is_array($parts) && !empty($parts['host'])) {
+        $host      = strtolower((string) $parts['host']) . (isset($parts['port']) ? ':' . (int) $parts['port'] : '');
+        $site_host = strtolower((string) wp_parse_url($dir['baseurl'], PHP_URL_HOST)) . (wp_parse_url($dir['baseurl'], PHP_URL_PORT) ? ':' . (int) wp_parse_url($dir['baseurl'], PHP_URL_PORT) : '');
+        $path      = urldecode((string) ($parts['path'] ?? ''));
+        if ($host === $site_host) {
+            $local = wpbr_url_to_local_upload_path($clean);
+            if ($local !== '') {
+                return 'path:' . wp_normalize_path($local);
+            }
+        }
+        return 'url:' . $host . $path;
+    }
+    return 'path:' . $norm;
+}
+
+/** Is this stored reference the file the row created (by attachment id, full destination or its URL; never by filename)? */
+function wpbr_value_is_created_file($value, $identity) {
+    $have = wpbr_location_identity($value);
+    if ($have === '' || empty($identity['id'])) {
+        return false;
+    }
+    if ($have === 'id:' . (int) $identity['id']) {
+        return true;
+    }
+    foreach (array($identity['path'], $identity['url']) as $known) {
+        $k = wpbr_location_identity($known);
+        if ($k !== '' && strpos($k, 'id:') !== 0 && $k === $have) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** The location the row's file went to (recorded before the write; re-derived only for a row from before it was recorded) and what it holds now. */
+function wpbr_created_field_value($batch, $item) {
+    $post = (int) $item->matched_post_id;
+    $loc  = !empty($item->created_location) ? (string) $item->created_location : '';
+    if ($loc === '') {
+        $current = wpbr_reference_current($batch, $post);
+        return array('location' => $current['location'], 'value' => (string) $current['value']);
+    }
+    return array('location' => $loc, 'value' => (string) wpbr_reference_read($batch, $post, $loc));
+}
+
+/**
+ * Reserve a free file name ATOMICALLY. wp_unique_filename() only looks; two requests can both be told the same name. Here the name is claimed by creating
+ * the file exclusively (fopen mode `x`): whoever creates it owns it, and only that placeholder is ever removed by the creator.
+ *
+ * @return array{name:string,path:string}|false
+ */
+function wpbr_reserve_upload_file($dir, $desired) {
+    $dir = rtrim((string) $dir, '/');
+    $try = wp_unique_filename($dir, $desired);
+    for ($i = 0; $i < 25; $i++) {
+        $path = $dir . '/' . $try;
+        $fh   = @fopen($path, 'xb');      // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- exclusive create (mode x) is the atomic name reservation
+        if ($fh) {
+            fclose($fh);                  // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- closes the exclusive-create handle just above
+            return array('name' => $try, 'path' => $path);
+        }
+        $info = pathinfo($desired);
+        $try  = wp_unique_filename($dir, ($info['filename'] ?? 'file') . '-' . wp_generate_password(6, false, false) . (isset($info['extension']) ? '.' . $info['extension'] : ''));
+    }
+    return false;
+}
+
+/**
+ * Remove the attachment and file a row created, VERIFIED at each step. -> array(ok, code).
+ *
+ * Preflight FIRST (wpbr_created_preflight): wp_delete_attachment() itself unlinks the file, so ownership, containment and byte identity are proven before it is
+ * called. A deletion that is vetoed or returns false is a failure; the file is then removed only if it is still the proven one, and its absence is read back.
+ */
+function wpbr_remove_created_file($item) {
+    $pre = wpbr_created_preflight($item);
+    if (!$pre['ok']) {
+        return array('ok' => false, 'code' => $pre['code']);
+    }
+    $id   = (int) $item->created_attachment_id;
+    $path = $pre['path'];
+    $att  = $id > 0 ? get_post($id) : null;
+    if ($att && $att->post_type === 'attachment') {
+        wp_delete_attachment($id, true);
+        clean_post_cache($id);
+        if (get_post($id)) {
+            return array('ok' => false, 'code' => 'attachment_delete_failed');
+        }
+    }
+    if (file_exists($path)) {
+        // Core's deletion (and any hook on it) may have left the file, or put one back: prove containment, ownership and BYTES again before our own unlink.
+        $again = wpbr_created_preflight($item);
+        if (!$again['ok']) {
+            return array('ok' => false, 'code' => $again['code']);
+        }
+        wp_delete_file($path);
+        clearstatcache(true, $path);
+        if (file_exists($path)) {
+            return array('ok' => false, 'code' => 'file_not_removed');
+        }
+    }
+    return array('ok' => true, 'code' => 'removed');
+}
+
+/**
+ * Undo what a row created, in the only safe order: (0) PREFLIGHT every ownership/containment/byte check, before anything changes; (1) put the field back and READ
+ * IT BACK; (2) only then remove the attachment and file, verified.
+ *
+ * The field is touched only while it still holds the created file (by identity, from the RECORDED path); if someone has since changed it, it is left exactly as
+ * they left it. If the preflight or the restore cannot be verified NOTHING is changed. -> array(ok, code, field): 'restored', 'cleared', 'untouched' or 'changed'.
+ */
+function wpbr_undo_created($batch, $item, $previous_value) {
+    $pre = wpbr_created_preflight($item);
+    if (!$pre['ok']) {
+        return array('ok' => false, 'code' => $pre['code'], 'field' => 'untouched');
+    }
+    $post  = (int) $item->matched_post_id;
+    $idn   = wpbr_created_identity($item);
+    $where = wpbr_created_field_value($batch, $item);
+    $loc   = $where['location'];
+    $field = 'untouched';
+    $has_previous = ($previous_value !== null && $previous_value !== '');
+    if ($post && $loc !== '' && wpbr_value_is_created_file($where['value'], $idn)) {
+        if ($has_previous) {
+            wpbr_reference_update($batch, $post, $loc, $previous_value);
+            $after = (string) wpbr_reference_read($batch, $post, $loc);
+            if ($after !== (string) $previous_value) {
+                return array('ok' => false, 'code' => 'field_not_restored', 'field' => 'untouched');
+            }
+            $field = 'restored';
+        } else {
+            $provider = wpbr_reference_provider_for($batch, $loc);
+            call_user_func($provider['clear'], $post, $loc);
+            if ((string) wpbr_reference_read($batch, $post, $loc) !== '') {
+                return array('ok' => false, 'code' => 'field_not_cleared', 'field' => 'untouched');
+            }
+            $field = 'cleared';
+        }
+    } elseif ($where['value'] !== '' && !($has_previous && $where['value'] === (string) $previous_value)) {
+        $field = 'changed';
+    }
+    $rm = wpbr_remove_created_file($item);
+    return array('ok' => $rm['ok'], 'code' => $rm['code'], 'field' => $field);
+}
+
+/** Read back that ALL FOUR undo columns of a row are clear. Never assumed from a successful UPDATE. */
+function wpbr_item_recovery_cleared($item_id) {
+    global $wpdb;
+    $tbl = wpbr_table_items();
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- the read-back that proves a write, so never cached.
+    $row = $wpdb->get_row($wpdb->prepare("SELECT created_attachment_id, created_path, created_location, created_sha256 FROM {$tbl} WHERE id = %d", (int) $item_id));
+    return $row && empty($row->created_attachment_id) && ($row->created_path === null || $row->created_path === '') && ($row->created_location === null || $row->created_location === '') && ($row->created_sha256 === null || $row->created_sha256 === '');
+}
+
+/** Is this row holding the only record needed to undo a created file? Such a row is not rematched, skipped, reassigned, combined, imported over or deleted until it is rolled back. */
+function wpbr_item_recovery_bound($item) {
+    return is_object($item) && wpbr_item_attach_incomplete($item);
+}
+
+function wpbr_item_attach_incomplete($item) {
+    return is_object($item) && isset($item->status, $item->created_attachment_id)
+        && in_array($item->status, array('matched', 'confirmed_new_attach'), true)
+        && (int) $item->created_attachment_id > 0;
+}
+
+/**
  * Confirm that a row whose post has no file yet may be attached as a NEW file.
  *
  * @param int $item_id Row id.
@@ -480,6 +874,23 @@ function wpbr_confirm_new_attach($item_id) {
     $current = $wpdb->get_var($wpdb->prepare("SELECT status FROM {$wpdb->prefix}wpbr_batch_items WHERE id = %d", $item_id));
     if ($current === 'needs_attention') {
         return new WP_Error('needs_attention', __('That file needs attention first.', 'wpbr-bulk-replace'));
+    }
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- this read decides whether the write is allowed, so it is never cached.
+    $bound = (int) $wpdb->get_var($wpdb->prepare("SELECT created_attachment_id FROM {$wpdb->prefix}wpbr_batch_items WHERE id = %d", $item_id));
+    if ($bound > 0 && in_array($current, array('matched', 'confirmed_new_attach'), true)) {
+        return new WP_Error('recovery_bound', __('That file created something that has to be rolled back first.', 'wpbr-bulk-replace'));
+    }
+    // A post that can never receive a first file at this field is not confirmed for one (re-checked again when the row runs).
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; this read decides whether the write is allowed, so it is never cached.
+    $row = $wpdb->get_row($wpdb->prepare("SELECT batch_id, matched_post_id FROM {$wpdb->prefix}wpbr_batch_items WHERE id = %d", $item_id));
+    if ($row && $row->matched_post_id) {
+        $batch = wpbr_get_batch((int) $row->batch_id);
+        if ($batch) {
+            $eligible = wpbr_reference_attach_eligibility($batch, (int) $row->matched_post_id);
+            if (!$eligible['ok']) {
+                return new WP_Error('not_attachable', $eligible['reason']);
+            }
+        }
     }
     // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned table with no WordPress API; a write, and nothing here is cached, so there is nothing to invalidate.
     $changed = $wpdb->update(wpbr_table_items(), array('status' => 'confirmed_new_attach'), array('id' => $item_id));
@@ -550,6 +961,11 @@ function wpbr_describe_row($item, $batch, array $all_items = array(), array $sha
     if (!$item->matched_post_id) {
         return $stop('skipped', 'skipped_no_match');
     }
+    // An interrupted run that ALREADY repointed the field at the file it created is not "incomplete": the field accepted it, only the record is missing, and the row is finished by the resume
+    // path below (as before this check existed). Only a row whose field never took the created file is the recoverable state.
+    if (wpbr_item_attach_incomplete($item) && !wpbr_item_field_holds_created_file($batch, $item)) {
+        return $stop('refused', 'refused_attach_incomplete');
+    }
     $meta_keys = wpbr_reference_locations($batch);
     $current   = wpbr_reference_current($batch, $item->matched_post_id);
     $file_url  = $current['value'];
@@ -563,6 +979,9 @@ function wpbr_describe_row($item, $batch, array $all_items = array(), array $sha
     if (!$file_url) {
         if ($item->status !== 'confirmed_new_attach') {
             return $stop('skipped', 'skipped_no_existing_file');
+        }
+        if (!wpbr_reference_attach_eligibility($batch, $item->matched_post_id)['ok']) {
+            return $stop('refused', 'refused_not_attachable');
         }
         return $stop('attach_new');
     }
@@ -764,7 +1183,7 @@ function wpbr_match_batch_items($batch_id, $post_type, $meta_keys, $statuses = n
         // A row a person reviewed in the Review screen is marked manual, with or without a match: a match they cleared must stay cleared.
         if (!$hand_set && isset($item->match_kind) && $item->match_kind === WPBR_MATCH_MANUAL) $hand_set = true;
 
-        if ($hand_set || ($remembered && $item->matched_post_id && intval($item->matched_post_id) === intval($remembered->matched_post_id))) {
+        if (wpbr_item_recovery_bound($item) || $hand_set || ($remembered && $item->matched_post_id && intval($item->matched_post_id) === intval($remembered->matched_post_id))) {
             $protected_count++;
             continue;
         }
